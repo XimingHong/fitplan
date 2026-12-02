@@ -1,0 +1,109 @@
+import { buildPlan, deriveMaxDifficulty, type PlanContext, type TrainingPlan } from '@fit/shared';
+import type { ExerciseRepo, PlanRepo } from '../repository/exerciseRepo.js';
+import { AppError } from '../lib/errors.js';
+
+/**
+ * 计划服务：训练计划 + 饮食计划（§6 / §7）
+ *
+ * ⚠️ 计划是【按需生成并落库】的 —— 生成一次存进 training_plan / diet_plan，
+ *    用户之后可以手动改（改动作、改组数），下次重新生成时不会覆盖用户的改动
+ *    （除非显式请求"重新生成"）。
+ */
+
+export interface PlanServiceDeps {
+  exerciseRepo: ExerciseRepo;
+  planRepo: PlanRepo;
+}
+
+export interface GenerateTrainingInput {
+  userId: number;
+  trainingFreq: number;
+  equipment: 'home' | 'gym';
+  focus: 'general' | 'strength' | 'hypertrophy' | 'fatloss';
+  /** 训练开始至今的天数（用于推导难度上限）；null = 未知 → 按新手处理 */
+  trainingDays: number | null;
+  weightKg: number;
+}
+
+export function createPlanService(deps: PlanServiceDeps) {
+  const { exerciseRepo, planRepo } = deps;
+
+  /** 生成训练计划并落库 */
+  const generateTraining = (input: GenerateTrainingInput): TrainingPlan => {
+    const pool = exerciseRepo.listAll();
+    if (pool.length === 0) {
+      throw AppError.validation('动作库为空，请先执行 npm run db:seed');
+    }
+
+    // ⚠️ buildPlan 返回的是【动作名】，落库需要 exercise_id —— 建名字→id 映射
+    const idByName = new Map<string, number>();
+    for (const name of pool.map((p) => p.name)) {
+      const row = exerciseRepo.findByName(name);
+      if (row) idByName.set(name, row.id);
+    }
+
+    const maxDifficulty = deriveMaxDifficulty(input.trainingFreq, input.trainingDays);
+    const ctx: PlanContext = {
+      trainingFreq: input.trainingFreq,
+      equipment: input.equipment,
+      focus: input.focus,
+      maxDifficulty,
+    };
+
+    const plan = buildPlan(pool, ctx);
+
+    // 落库（替换当前 active 计划）
+    const planId = planRepo.create(input.userId, {
+      name: `${plan.splitType} · ${plan.freqPerWeek}次/周`,
+      splitType: plan.splitType,
+      freqPerWeek: plan.freqPerWeek,
+      equipment: input.equipment,
+      focus: input.focus,
+      generatedBy: 'template',
+      notes: `难度上限：${maxDifficulty}`,
+    });
+
+    plan.days.forEach((day, dayIndex) => {
+      const dayId = planRepo.createDay(planId, {
+        dayIndex,
+        name: day.name,
+        focusParts: JSON.stringify(day.focusParts),
+        positionNote: weekdayLabel(dayIndex, input.trainingFreq),
+      });
+      day.exercises.forEach((ex) => {
+        const exerciseId = idByName.get(ex.name);
+        if (exerciseId === undefined) return; // 库里没有这个动作 → 跳过（不写脏数据）
+        const exercise = pool.find((p) => p.name === ex.name);
+        planRepo.addDayExercise(dayId, {
+          exerciseId,
+          position: ex.position,
+          sets: ex.sets,
+          reps: ex.reps,
+          restSec: ex.restSec,
+          weightKg: null,
+          keyPoints: exercise?.keyPoints.join('；') ?? null,
+          isCustom: false,
+        });
+      });
+    });
+
+    return plan;
+  };
+
+  return { generateTraining };
+}
+
+/** 星期标签（§6.6 周排布） */
+export function weekdayLabel(dayIndex: number, freqPerWeek: number): string {
+  // 3 次/周 → 一三五；4 次/周 → 一二四五；2 次/周 → 二五
+  const patterns: Record<number, string[]> = {
+    2: ['周二', '周五'],
+    3: ['周一', '周三', '周五'],
+    4: ['周一', '周二', '周四', '周五'],
+    5: ['周一', '周二', '周三', '周四', '周五'],
+    6: ['周一', '周二', '周三', '周四', '周五', '周六'],
+  };
+  return patterns[freqPerWeek]?.[dayIndex] ?? `第${dayIndex + 1}天`;
+}
+
+export type PlanService = ReturnType<typeof createPlanService>;

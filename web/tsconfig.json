@@ -1,0 +1,22 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ESNext", "DOM"],
+    "types": ["@dcloudio/types", "vite/client"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@fit/shared": ["../shared/src/index.ts"],
+      "@fit/shared/*": ["../shared/src/*"]
+    },
+    // ⚠️ web/ 单独关掉 exactOptionalPropertyTypes：
+    //    @dcloudio/types 与 Pinia 泛型在这个选项下会冲突（§3.2）
+    "exactOptionalPropertyTypes": false,
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.tsx", "src/**/*.vue", "vite.config.ts", "../shared/src/**/*.ts"]
+}

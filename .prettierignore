@@ -1,0 +1,9 @@
+node_modules
+dist
+build
+unpackage
+coverage
+package-lock.json
+server/src/db/schema.sql
+server/src/db/seed/data
+*.min.js

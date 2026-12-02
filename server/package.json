@@ -1,0 +1,34 @@
+{
+  "name": "@fit/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FitPlan 后端：Fastify 5 + SQLite(better-sqlite3) + 图片识别/建议服务",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsup --config tsup.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx src/db/seed/run.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "@fastify/helmet": "13.2.0",
+    "@fastify/multipart": "10.1.9",
+    "@fastify/rate-limit": "11.3.0",
+    "@fastify/static": "11.0.0",
+    "better-sqlite3": "13.2.0",
+    "fastify": "5.12.8",
+    "fastify-plugin": "6.0.1",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.10.1",
+    "tsx": "4.23.15",
+    "tsup": "9.0.0",
+    "typescript": "6.0.3"
+  }
+}

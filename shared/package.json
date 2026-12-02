@@ -1,0 +1,16 @@
+{
+  "name": "@fit/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "前后端共享的纯 TS 计算引擎与类型定义（零运行时依赖、跨端可移植）",
+  "type": "module",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  }
+}

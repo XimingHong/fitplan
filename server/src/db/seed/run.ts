@@ -42,11 +42,14 @@ async function main(): Promise<void> {
 
     if (cfct.failedDownloads.length > 0) {
       process.stdout.write(
-        `   ⚠️  ${cfct.failedDownloads.length} 个分类下载失败（已跳过，可重跑补齐）：\n`,
+        `\n   ⚠️⚠️ ${cfct.failedDownloads.length} 个分类下载失败 —— 食物库不完整！\n`,
       );
       for (const f of cfct.failedDownloads) {
         process.stdout.write(`      ${f.cat}: ${f.message.slice(0, 60)}\n`);
       }
+      process.stdout.write(
+        '   → 重跑 npm run db:seed 会用缓存补齐；或检查网络后删掉 data/cfct-cache 重下\n',
+      );
     }
 
     process.stdout.write('→ 导入配方 / 快餐 / 别名 / 动作库…\n');
@@ -76,6 +79,11 @@ async function main(): Promise<void> {
     process.stdout.write(
       `✅ 种子完成：food ${counts.food} / alias ${counts.alias} / recipe ${counts.recipe} / exercise ${counts.exercise}\n`,
     );
+
+    // ⚠️ 下载失败必须让调用方知道 —— 否则"部分导入"看起来和"完整导入"一样
+    if (cfct.failedDownloads.length > 0) {
+      process.exitCode = 1;
+    }
   } finally {
     db.close();
   }

@@ -111,8 +111,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     credentials: true,
   });
 
-  // ⑤ 限流 —— 必须在 multipart 之前，
-  //    这样限流能在【读文件之前】拦掉，攻击者没法用大文件耗尽磁盘
+  // ⑤ 限流 —— 放在业务路由之前，
+  //    这样限流能在【处理之前】拦掉（取消拍照识别后没有文件上传，这里不需要额外考虑大文件）
   await app.register(rateLimit, {
     global: true,
     max: env.RATE_LIMIT_GLOBAL_MAX,

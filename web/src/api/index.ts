@@ -159,33 +159,6 @@ export interface DailySummary {
   mealCount: number;
 }
 
-/** 识别结果（拍照与手动共用） */
-export interface RecognizedItem {
-  name: string;
-  grams: number;
-  confidence: number;
-  matchScore: number;
-  estimated: boolean;
-  foodId: number | null;
-  kcal: number;
-  proteinG: number;
-  carbsG: number;
-  fatG: number;
-  llmPer100g: { kcal: number; proteinG: number; carbsG: number; fatG: number } | null;
-  candidates: Array<{ foodId: number; name: string; kcal: number }>;
-}
-
-export interface RecognizePhotoResult {
-  items: RecognizedItem[];
-  photoPath: string;
-  originalBytes: number;
-  processedBytes: number;
-  width: number;
-  height: number;
-  latencyMs: number;
-  model: string;
-}
-
 /** 建议 */
 export interface AdviceSuggestion {
   type: 'add' | 'reduce' | 'swap';
@@ -294,12 +267,6 @@ export const api = {
     ) => http.patch<MealItemView | null>(`/api/meals/${mealId}/items/${itemId}`, body),
   },
 
-  recognize: {
-    photo: (filePath: string) => uploadPhoto(filePath),
-    text: (text: string) =>
-      http.post<{ items: RecognizedItem[]; model: string }>('/api/recognize/text', { text }),
-  },
-
   advice: {
     today: (isTrainingDay = false) =>
       http.get<AdviceResult>(`/api/advice/today?isTrainingDay=${isTrainingDay}`),
@@ -319,14 +286,3 @@ export const api = {
 
   health: () => http.get<HealthInfo>('/api/health'),
 };
-
-/**
- * 上传图片（multipart）
- *
- * ⚠️ H5 端必须传 File 对象 —— 只给 Blob URL 的话，
- *    后端拿到的文件名没有扩展名，无法判断 MIME。
- */
-async function uploadPhoto(filePath: string): Promise<RecognizePhotoResult> {
-  const { uploadImage } = await import('@/utils/upload');
-  return uploadImage<RecognizePhotoResult>(filePath);
-}

@@ -31,7 +31,7 @@ const createMealBody = z.object({
   slot: mealSlotSchema,
   name: z.string().max(40).default(''),
   photoPath: z.string().max(300).nullish(),
-  source: z.enum(['manual', 'photo', 'text', 'plan']).default('manual'),
+  source: z.enum(['manual', 'plan']).default('manual'),
   note: z.string().max(500).nullish(),
   items: z.array(itemSchema).min(1).max(50),
 });

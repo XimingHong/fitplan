@@ -34,7 +34,6 @@ export default tseslint.config(
       '**/unpackage/**',
       '**/.hbuilderx/**',
       'server/src/db/seed/data/**',
-      'scripts/**',
       // 环境声明文件（.d.ts）由 TS 负责，不是业务代码
       '**/*.d.ts',
     ],
@@ -169,6 +168,25 @@ export default tseslint.config(
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'prefer-const': 'error',
       'no-implicit-coercion': ['error', { boolean: false }],
+    },
+  },
+
+  // ===== scripts/：开发工具，输出到 stdout 是本意 =====
+  {
+    files: ['scripts/**/*.ts'],
+    rules: {
+      'no-console': 'off',
+      // 脚本要打印 JSON 响应，天然是 any
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-return': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/require-await': 'off',
+      '@typescript-eslint/no-unnecessary-type-assertion': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+      'no-useless-assignment': 'off',
     },
   },
 

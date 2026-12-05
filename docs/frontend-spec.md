@@ -65,13 +65,6 @@ await store.save(input)
 await store.refreshTargets()
 ```
 
-### `@/utils/media`
-```ts
-import { pickImage, takePhoto } from '@/utils/media';
-const picked = await takePhoto();       // { path, name, size } | null
-const any = await pickImage();         // 可选相机/相册
-```
-
 ### `@/utils/date`
 ```ts
 import { today, toDateString, parseDate, shiftDate, displayDate, relativeDate } from '@/utils/date';
@@ -81,22 +74,21 @@ import { today, toDateString, parseDate, shiftDate, displayDate, relativeDate } 
 提供 `$brand $accent $bg $card $text $text-sub $border $protein $carb $fat $success $warning $danger $info`、间距 `$sp-1..$sp-6`、圆角 `$r-sm $r-md $r-lg`、阴影 `$shadow`、字号 `$fs-xs..$fs-2xl`。
 另外有 `.card` `.row` `.row-between` `.col` `.text-sub` `.section-title` `.num` 通用类。
 
-## 页面清单（8 个）
+## 页面清单（7 个）
 
 | 路径 | tabBar | 说明 |
 |---|---|---|
 | `pages/index/index` | 首页 | 今日热量环 + 宏量条 + 今日训练卡片 + 快速录入按钮 |
 | `pages/plan/plan` | 计划 | 分段切换：训练计划 / 饮食计划 |
-| `pages/record/record` | 记录 | 餐次时间线 + 底部汇总条 + 两个录入入口 |
+| `pages/record/record` | 记录 | 餐次时间线 + 底部汇总条 + 录入入口 |
 | `pages/advice/advice` | 建议 | 今日建议卡片 + 缺口可视化 |
 | `pages/profile/profile` | 我的 | 档案设置 + 体重趋势折线 + 配置自检 |
 | `pages/workout/workout` | — | 训练页：逐组录入 |
-| `pages/recognize/recognize` | — | 识别结果确认页 |
 | `pages/food-search/food-search` | — | 手动搜索 + 份量选择 |
 
 ## 关键交互约定
 
-1. **识别结果页**：接收上一步传来的 items（通过 `uni.setStorageSync('pending_items', ...)` 或页面参数），显示每个条目的菜名（可点改）、克数（可改）、估算角标；合计 kcal/蛋白；底部"保存到 [早/午/晚/加餐]"。
+1. **手动录入**：食物搜索页 → 选中食物 → 选份量（`food_unit` 的 1碗/1个/1罐）或手输克数 → 实时算 kcal/蛋白 → 加入某餐。
 2. **餐次保存后**：回到记录页并刷新。
 3. **训练页**：从训练计划进入，逐个动作显示"上次重量×次数"，逐组输入重量和次数，结束训练时提交。
 4. **档案页**：修改体重后要调 `api.weight.record()`（**不要**用 `api.profile.save()` 改体重 —— 后端规定体重只能走 weight 接口）。

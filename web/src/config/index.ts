@@ -17,11 +17,6 @@ export const config = {
   /** API base —— 末尾不带斜杠 */
   apiBase: (env.VITE_API_BASE ?? '/api').replace(/\/$/, ''),
 
-  /** 上传接口的完整地址（multipart 不能走 proxy 的某些限制） */
-  get uploadUrl(): string {
-    return `${this.apiBase}/api/recognize/photo`;
-  },
-
   /** 各平台的主色（小程序不支持 CSS 变量时用） */
   brandColor: '#2E7D32',
   accentColor: '#FF6F3C',

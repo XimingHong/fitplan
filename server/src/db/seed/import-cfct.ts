@@ -57,6 +57,9 @@ async function listCategoryFiles(): Promise<string[]> {
   }
 }
 
+/** 膳食纤维的能量系数（kcal/g）—— CFCT 的口径，实测确认 */
+const FIBER_KCAL_PER_G = 2;
+
 export interface ImportReport {
   downloaded: number;
   failedDownloads: Array<{ cat: string; message: string }>;
@@ -219,9 +222,15 @@ export async function importCfct(db: Db, dataDir: string): Promise<ImportReport>
 
       const estimated = kcal.estimated || protein.estimated || fat.estimated || carb.estimated;
 
-      // 能量自洽校验（容差 max(3kcal, 6%)）—— CFCT 的 CHO 含纤维，kcal 按不含纤维算，
-      // 所以只能当【异常检测】用，不能用来校正数值
-      const computed = protein.value * 4 + carb.value * 4 + fat.value * 9;
+      // 能量自洽校验（容差 max(3kcal, 6%)）
+      //
+      // ⚠️ CFCT 的能量口径（实测确认）：
+      //     可消化碳水 4 kcal/g + 膳食纤维 2 kcal/g + 脂肪 9 kcal/g
+      //   用"纤维 0 kcal"算只能过 82%，用 2 kcal/g 能过 95%。
+      //   例：红果（干）4×4.3 + 4×(78.4−49.7) + 2×49.7 + 9×2.2 = 251.2 ≈ kcal 251 ✓
+      const carbsNoFiber = Math.max(0, carb.value - fiber.value);
+      const computed =
+        protein.value * 4 + carbsNoFiber * 4 + fiber.value * FIBER_KCAL_PER_G + fat.value * 9;
       const tolerance = Math.max(3, kcal.value * 0.06);
       const verified = kcal.value > 0 && Math.abs(computed - kcal.value) <= tolerance ? 1 : 0;
 

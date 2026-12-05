@@ -2,7 +2,6 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import helmet from '@fastify/helmet';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
-import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -120,15 +119,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     timeWindow: '1 minute',
     // keyGenerator 用真实 IP（trustProxy 已正确配置时 request.ip 才是真实客户端）
     keyGenerator: (request) => request.ip,
-  });
-
-  // ⑥ multipart —— 必须在限流之后
-  await app.register(multipart, {
-    limits: {
-      fileSize: env.MAX_UPLOAD_MB * 1024 * 1024,
-      files: 1,
-      fields: 10,
-    },
   });
 
   // ⑦ 静态文件（H5 产物）—— 可选

@@ -2,6 +2,7 @@ import { createDb } from '../connection.js';
 import { applySchema } from '../migrate.js';
 import { importCfct } from './import-cfct.js';
 import { seedLibrary } from './seed-library.js';
+import { seedUnits } from './seed-units.js';
 
 /**
  * 种子入口：`npm run db:seed`
@@ -54,6 +55,9 @@ async function main(): Promise<void> {
       `   补充常量 ${lib.supplements} 条，配方 ${lib.recipes} 道，快餐 ${lib.fastfood} 道，别名 ${lib.aliases} 条，` +
         `动作 ${lib.cookingMethods > 0 ? '已导入' : '未导入'}\n`,
     );
+
+    const unitCount = seedUnits(db);
+    process.stdout.write(`   份量单位 ${unitCount} 条\n`);
     if (lib.deadLinks.length > 0) {
       process.stdout.write(`   ⚠️  ${lib.deadLinks.length} 条死链（原料/别名在库里找不到）：\n`);
       for (const d of lib.deadLinks.slice(0, 20)) process.stdout.write(`      ${d}\n`);

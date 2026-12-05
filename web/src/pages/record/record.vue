@@ -29,7 +29,7 @@
         <text class="empty-text">
           {{ currentDate === todayStr ? '今天还没有记录' : '这天还没有记录' }}
         </text>
-        <text class="empty-sub">用下面的按钮拍照或手动添加</text>
+        <text class="empty-sub">用下面的按钮添加食物</text>
       </view>
 
       <!-- 按 早/午/晚/加餐 分组 -->
@@ -48,7 +48,6 @@
           <view class="row-between meal-head">
             <view class="row meal-time">
               <text class="meal-time-text num">{{ slotTime(meal.slot) }}</text>
-              <text v-if="meal.source === 'photo'" class="badge badge-src">拍照</text>
             </view>
             <text class="meal-kcal num">{{ mealKcal(meal) }} kcal</text>
           </view>
@@ -96,13 +95,9 @@
       </view>
 
       <view class="entries">
-        <view class="entry entry-photo" @click="onTakePhoto">
-          <text class="entry-icon">📷</text>
-          <text class="entry-text">拍照</text>
-        </view>
         <view class="entry entry-manual" @click="onManual">
           <text class="entry-icon">🔍</text>
-          <text class="entry-text">手动</text>
+          <text class="entry-text">添加食物</text>
         </view>
       </view>
     </view>
@@ -114,7 +109,6 @@ import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { api, type DailySummary, type MealItemView, type MealView } from '@/api';
 import { useProfileStore } from '@/stores/profile';
-import { takePhoto } from '@/utils/media';
 import { displayDate, shiftDate, today } from '@/utils/date';
 import MealItemRow from '@/components/MealItemRow.vue';
 
@@ -229,28 +223,6 @@ function switchDate(date: string): void {
   if (date === currentDate.value) return;
   currentDate.value = date;
   void loadData(date);
-}
-
-/** 拍照识别 */
-async function onTakePhoto(): Promise<void> {
-  try {
-    const shot = await takePhoto();
-    if (!shot) return;
-
-    void uni.showLoading({ title: '识别中…', mask: true });
-    const result = await api.recognize.photo(shot.path);
-    uni.hideLoading();
-
-    // 把待确认数据交给识别确认页
-    uni.setStorageSync('pending_recognize', {
-      items: result.items,
-      photoPath: shot.path,
-      date: currentDate.value,
-    });
-    void uni.navigateTo({ url: '/pages/recognize/recognize' });
-  } catch {
-    uni.hideLoading();
-  }
 }
 
 /** 手动搜索 */

@@ -44,13 +44,13 @@
 
       <!-- ===== 快速录入 ===== -->
       <view class="actions">
-        <view class="action action--primary" hover-class="action--hover" @click="goRecord">
-          <text class="action-icon">📷</text>
+        <view class="action action--primary" hover-class="action--hover" @click="goFoodSearch">
+          <text class="action-icon">🍱</text>
           <text class="action-text">记一餐</text>
         </view>
-        <view class="action" hover-class="action--hover" @click="goFoodSearch">
-          <text class="action-icon">🍱</text>
-          <text class="action-text">手动添加</text>
+        <view class="action" hover-class="action--hover" @click="goRecord">
+          <text class="action-icon">📋</text>
+          <text class="action-text">查看记录</text>
         </view>
       </view>
 
@@ -215,7 +215,7 @@ function goProfile(): void {
   void uni.navigateTo({ url: '/pages/profile/profile' });
 }
 
-/** 去记录页（拍照记一餐） */
+/** 去记录页（查看餐次时间线） */
 function goRecord(): void {
   void uni.navigateTo({ url: '/pages/record/record' });
 }

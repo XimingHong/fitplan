@@ -81,7 +81,6 @@ export interface Meal {
   mealDate: string;
   slot: MealSlot;
   name: string;
-  photoPath: string | null;
   source: 'manual' | 'photo' | 'text' | 'plan';
   note: string | null;
   createdAt: string;

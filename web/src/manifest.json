@@ -1,12 +1,15 @@
 {
   "name": "FitPlan",
   "appid": "",
-  "description": "个人健身饮食记录：训练计划 + 饮食计划 + 拍照识别 + 每日建议",
+  "description": "个人健身饮食记录：训练计划 + 饮食计划 + 饮食记录 + 每日建议",
   "versionName": "0.1.0",
   "versionCode": "100",
   "transformPx": false,
   "h5": {
-    "router": { "mode": "hash", "base": "./" },
+    "router": {
+      "mode": "hash",
+      "base": "./"
+    },
     "title": "FitPlan"
   },
   "mp-weixin": {
@@ -17,13 +20,7 @@
       "minified": true,
       "postcss": true
     },
-    "usingComponents": true,
-    "requiredPrivateInfos": ["chooseMedia"],
-    "permission": {
-      "scope.userLocation": {
-        "desc": "用于计算每日热量消耗"
-      }
-    }
+    "usingComponents": true
   },
   "vueVersion": "3"
 }

@@ -4,6 +4,7 @@ import { loadEnv } from '../server/src/env.js';
 const app = await createApp({
   env: loadEnv({ ...process.env, NODE_ENV: 'test', DATA_DIR: './data' }),
 });
+const today = new Date().toISOString().slice(0, 10);
 const call = async (method: string, url: string, payload?: unknown) => {
   const res = await app.inject({ method: method as 'GET', url, ...(payload ? { payload } : {}) });
   let body: any = null;
@@ -145,29 +146,41 @@ const adv2 = show(
 );
 console.log('   source:', adv2?.data?.source, '（应为 cached）');
 
-// ⑬ 自然语言识别（需要 LLM key，未配置时应返回 503 而不是挂起）
-const txt = await call('POST', '/api/recognize/text', { text: '两个鸡蛋一碗粥' });
-console.log(
-  `${txt.status === 503 ? '✅' : '❌'} ⑬ POST /api/recognize/text（未配 key）[${txt.status}] ${JSON.stringify(txt.body).slice(0, 120)}`,
+// ⑬ 手动录入：食物搜索 + 份量选择 + 存餐（无 AI，纯本地计算）
+const search = show(
+  '⑬ GET /api/foods?q=鸡胸（手动搜索）',
+  await call('GET', '/api/foods?q=%E9%B8%A1%E8%83%B8'),
+);
+const hit = search?.data?.items?.[0];
+show('⑭ GET /api/foods/:id（份量单位）', await call('GET', `/api/foods/${hit?.id ?? 1}`));
+show(
+  '⑮ POST /api/meals（手动录入一餐）',
+  await call('POST', '/api/meals', {
+    date: today,
+    slot: 'dinner',
+    name: '',
+    source: 'manual',
+    note: null,
+    items: [
+      {
+        foodId: hit?.id ?? null,
+        displayName: hit?.name ?? '鸡胸脯肉',
+        weightG: 150,
+        kcal: Math.round((hit?.kcal ?? 133) * 1.5),
+        proteinG: Math.round((hit?.proteinG ?? 31.4) * 1.5),
+        carbsG: 0,
+        fatG: Math.round((hit?.fatG ?? 3.6) * 1.5),
+        estimated: false,
+      },
+    ],
+  }),
 );
 
-// ⑭ 上传安全：SVG 必须被拒
-const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
-const svgRes = await app.inject({
-  method: 'POST',
-  url: '/api/recognize/photo',
-  headers: { 'content-type': 'image/svg+xml' },
-  payload: svg,
-});
-console.log(
-  `${svgRes.statusCode === 415 ? '✅' : '❌'} ⑭ 上传 SVG 被拒 [${svgRes.statusCode}] ${svgRes.body.slice(0, 100)}`,
-);
-
-// ⑮ 训练打卡 + 逐组记录
+// ⑯ 训练打卡 + 逐组记录
 const exList = await call('GET', '/api/exercises?limit=1');
 const exId = (exList.body?.data?.items?.[0] as { id?: number } | undefined)?.id ?? 1;
 const logRes = show(
-  '⑮ POST /api/workouts（记录 1 动作 2 组）',
+  '⑯ POST /api/workouts（记录 1 动作 2 组）',
   await call('POST', '/api/workouts', {
     date: '2026-12-02',
     completed: true,
@@ -180,10 +193,10 @@ const logRes = show(
 );
 const logId = logRes.body?.data?.id;
 
-// ⑯ 读历史
-show('⑯ GET /api/workouts/:exerciseId/sets', await call('GET', `/api/workouts/${exId}/sets`));
+// ⑰ 读历史
+show('⑰ GET /api/workouts/:exerciseId/sets', await call('GET', `/api/workouts/${exId}/sets`));
 
-// ⑰ 进阶建议
-show('⑰ GET /api/progression/:exerciseId', await call('GET', `/api/progression/${exId}`));
+// ⑱ 进阶建议
+show('⑱ GET /api/progression/:exerciseId', await call('GET', `/api/progression/${exId}`));
 
 await app.close();

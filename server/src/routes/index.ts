@@ -11,13 +11,10 @@ import { registerFoodRoutes } from './foods.js';
 import { registerMealRoutes } from './meals.js';
 import { registerWeightRoutes } from './weight.js';
 import { registerHealthRoutes } from './health.js';
-import { registerRecognizeRoutes } from './recognize.js';
 import { registerAdviceRoutes } from './advice.js';
 import { registerWorkoutRoutes } from './workouts.js';
 import { createWorkoutService } from '../service/workoutService.js';
 import { createLlmProvider } from '../providers/llm.js';
-import { createVisionProvider } from '../providers/vision.js';
-import { createRecognizeService } from '../service/recognizeService.js';
 import { createAdviceService } from '../service/adviceService.js';
 import { createAdviceRepo } from '../repository/adviceRepo.js';
 
@@ -48,15 +45,8 @@ export async function routes(app: FastifyInstance): Promise<void> {
     planRepo: repos.plan,
   });
 
-  // 模型 provider（未配置 key 也能启动，只是调用时会报错）
+  // 文本 provider（未配置 key 也能启动，只是调用时会报错）
   const llmProvider = createLlmProvider(env);
-  const visionProvider = createVisionProvider(env);
-
-  const recognizeService = createRecognizeService({
-    foodRepo: repos.food,
-    visionProvider,
-    llmProvider,
-  });
 
   const adviceService = createAdviceService({
     mealRepo: repos.meal,
@@ -89,7 +79,6 @@ export async function routes(app: FastifyInstance): Promise<void> {
   });
 
   await registerProfileRoutes(app, { profileService, weightService });
-  await registerRecognizeRoutes(app, { recognizeService, env });
   await registerAdviceRoutes(app, { adviceService });
   await registerPlanRoutes(app, { planService, repos, profileService });
   await registerFoodRoutes(app, { repos });

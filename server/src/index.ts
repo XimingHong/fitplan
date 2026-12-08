@@ -1,3 +1,6 @@
+// ⚠️ 必须在 loadEnv 之前 —— 本地开发从 .env 读环境变量
+import 'dotenv/config';
+
 import { createApp } from './app.js';
 import { loadEnv } from './env.js';
 

@@ -1,3 +1,5 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createDb } from '../connection.js';
 import { applySchema } from '../migrate.js';
 import { importCfct } from './import-cfct.js';
@@ -11,6 +13,9 @@ import { seedUnits } from './seed-units.js';
  */
 
 const dataDir = process.env['DATA_DIR'] ?? './data';
+/** 种子数据目录（随包发布，容器里也能用） */
+const SEED_DIR =
+  process.env['SEED_DATA_DIR'] ?? join(dirname(fileURLToPath(import.meta.url)), 'data');
 
 async function main(): Promise<void> {
   process.stdout.write('→ 导入 CFCT 中国食物成分表…\n');
@@ -20,7 +25,7 @@ async function main(): Promise<void> {
     // 幂等：先确保表结构存在，db:seed 可以独立跑
     await applySchema(db);
 
-    const cfct = await importCfct(db, dataDir);
+    const cfct = await importCfct(db, SEED_DIR);
     process.stdout.write(
       `   读取 ${cfct.downloaded} 条，新增 ${cfct.inserted}，更新 ${cfct.updated}，` +
         `跳过 ${cfct.skipped.length} 条\n`,

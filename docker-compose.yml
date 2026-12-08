@@ -1,0 +1,44 @@
+services:
+  fitplan:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fitplan:local
+    container_name: fitplan
+    restart: unless-stopped
+    ports:
+      - '${PORT:-3000}:3000'
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOST: 0.0.0.0
+      DATA_DIR: /app/data
+      # 建议来源分层：rule = 规则引擎（不调 LLM、不花钱）；llm = LLM 写文案
+      ADVICE_SOURCE: '${ADVICE_SOURCE:-rule}'
+      # 文本 LLM（只有 ADVICE_SOURCE=llm 时才用到）
+      LLM_PROVIDER: anthropic
+      LLM_BASE_URL: '${LLM_BASE_URL:-https://api.minimaxi.com/anthropic}'
+      LLM_API_KEY: '${LLM_API_KEY:-}'
+      LLM_MODEL: '${LLM_MODEL:-MiniMax-M3}'
+      LLM_TIMEOUT_MS: '60000'
+      # 跨域（H5 与 API 同源时不需要填）
+      CORS_ORIGINS: '${CORS_ORIGINS:-}'
+      RATE_LIMIT_GLOBAL_MAX: '120'
+    volumes:
+      # SQLite + 上传目录持久化
+      - fitplan-data:/app/data
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  fitplan-data:

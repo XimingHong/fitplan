@@ -55,6 +55,10 @@ export interface AdviceResult {
   };
   /** 规则分支：蛋白还没补齐时返回的剩余缺口 */
   remainingProteinGapG?: number;
+  /** 本次是从 LLM 降级到规则分支的（前端可提示"AI 暂不可用"） */
+  degradedFrom?: 'llm';
+  /** 降级原因 */
+  degradedReason?: string;
 }
 
 /** 组装给 LLM 的事实（全部由本地计算，LLM 不得改动） */

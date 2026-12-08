@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnv, type Env } from './env.js';
 import { createDb } from './db/connection.js';
+import { ensureSchema } from './db/migrate.js';
 import { createRepos } from './db/context.js';
 import { errorHandlerPlugin } from './plugins/error-handler.js';
 import { requestContextPlugin } from './plugins/request-context.js';
@@ -28,6 +29,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   const env = options.env ?? loadEnv();
 
   const db = createDb({ dataDir: env.DATA_DIR });
+
+  // 自举建表 —— Docker 里没有 tsx 跑独立迁移脚本，服务必须能自己把表建出来
+  const schemaCreated = await ensureSchema(db);
+  if (schemaCreated) {
+    process.stdout.write('✅ 数据库表已自动创建\n');
+  }
 
   const app = Fastify({
     logger: {

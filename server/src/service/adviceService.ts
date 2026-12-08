@@ -445,17 +445,36 @@ export function createAdviceService(deps: AdviceServiceDeps) {
 
   /** LLM 分支 */
   const llmAdvice = async (facts: AdviceFacts): Promise<AdviceResult> => {
-    const raw = await llmProvider.complete({
-      system: ADVICE_SYSTEM,
-      user: buildFactsText(facts),
-      maxTokens: 1200,
-    });
+    // ⚠️ 调用失败（余额不足/超时/网络）必须【降级到规则分支】，
+    //    不能把 503 抛给用户 —— 用户要的是建议，不是错误提示。
+    let raw: string;
+    try {
+      raw = await llmProvider.complete({
+        system: ADVICE_SYSTEM,
+        user: buildFactsText(facts),
+        maxTokens: 1200,
+      });
+    } catch (err) {
+      const local = localAdvice(facts);
+      return {
+        ...local,
+        source: 'local_rule',
+        summary: `${local.summary}（AI 服务暂不可用，已用规则建议）`,
+        degradedFrom: 'llm',
+        degradedReason: err instanceof Error ? err.message : String(err),
+      };
+    }
 
     const parsed = parseAdviceJson(raw);
     if (!parsed) {
       // LLM 输出无法解析 → 降级到规则分支（不能因为 LLM 抽风就不给建议）
       const local = localAdvice(facts);
-      return { ...local, source: 'local_rule' };
+      return {
+        ...local,
+        source: 'local_rule',
+        degradedFrom: 'llm',
+        degradedReason: 'LLM 返回的内容无法解析',
+      };
     }
 
     // ⚠️ 关键：LLM 返回的 (foodName, grams) 必须能在候选表命中，
@@ -477,8 +496,14 @@ export function createAdviceService(deps: AdviceServiceDeps) {
     }
 
     if (validated.length === 0) {
+      // LLM 给的建议全都对不上候选表 → 丢弃并降级
       const local = localAdvice(facts);
-      return { ...local, source: 'local_rule' };
+      return {
+        ...local,
+        source: 'local_rule',
+        degradedFrom: 'llm',
+        degradedReason: 'LLM 的建议未命中候选表',
+      };
     }
 
     return {

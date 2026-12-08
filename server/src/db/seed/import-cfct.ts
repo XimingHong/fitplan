@@ -99,6 +99,14 @@ async function fetchAllCategories(cacheDir: string): Promise<{
 }> {
   await mkdir(cacheDir, { recursive: true });
 
+  // ⚠️ 优先用随包发布的合并文件（cfct-all.json）
+  //    —— 这样容器里种子完全离线可用，不用联网下载
+  const bundled = join(cacheDir, 'cfct-all.json');
+  if (existsSync(bundled)) {
+    const rows = JSON.parse(await readFile(bundled, 'utf-8')) as CfctRow[];
+    return { rows, failed: [] };
+  }
+
   const all: CfctRow[] = [];
   const failed: Array<{ cat: string; message: string }> = [];
   const categoryFiles = await listCategoryFiles();
@@ -149,8 +157,7 @@ function primaryCategoryOf(fileCategory: string): string {
 }
 
 /** 导入 CFCT */
-export async function importCfct(db: Db, dataDir: string): Promise<ImportReport> {
-  const cacheDir = join(dataDir, 'cfct-cache');
+export async function importCfct(db: Db, cacheDir: string): Promise<ImportReport> {
   const { rows, failed } = await fetchAllCategories(cacheDir);
 
   const report: ImportReport = {

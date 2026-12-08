@@ -8,12 +8,12 @@
 
 ## 技术栈
 
-| 层 | 选型 |
-|---|---|
-| 前端 | uni-app + Vue 3 + TypeScript + Pinia（canvas 自绘图表，不引入图表库） |
-| 后端 | Fastify 5 + better-sqlite3 |
-| 计算引擎 | `shared/` 纯 TS，前后端共享，零运行时依赖 |
-| 数据 | SQLite（22 表）+ 中国食物成分表第 6 版（1635 条）+ 复合菜配方 49 道 + 动作库 100 个 + 份量单位 2180 条 |
+| 层       | 选型                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------ |
+| 前端     | uni-app + Vue 3 + TypeScript + Pinia（canvas 自绘图表，不引入图表库）                                  |
+| 后端     | Fastify 5 + better-sqlite3                                                                             |
+| 计算引擎 | `shared/` 纯 TS，前后端共享，零运行时依赖                                                              |
+| 数据     | SQLite（22 表）+ 中国食物成分表第 6 版（1635 条）+ 复合菜配方 49 道 + 动作库 100 个 + 份量单位 2180 条 |
 
 ## 目录结构
 
@@ -51,14 +51,17 @@ npm run db:seed         # 导入食物库/配方/别名/动作库（幂等，约
 cp .env.example .env
 ```
 
-| 变量 | 必需 | 说明 |
-|---|---|---|
-| `LLM_API_KEY` | 否 | MiniMax key。**只有 H5 版写建议时需要**（小程序走规则引擎，不需要） |
-| `LLM_BASE_URL` | 否 | 默认 `https://api.minimaxi.com/anthropic`（注意鉴权头是 `x-api-key`） |
-| `LLM_MODEL` | 否 | 默认 `MiniMax-M3` |
-| `ADVICE_SOURCE` | 否 | `llm`（H5）/ `rule`（小程序，无 LLM 调用，合规友好） |
-| `DATA_DIR` | 否 | 默认 `./data` |
-| `PORT` | 否 | 默认 `3000` |
+| 变量            | 必需 | 说明                                                                  |
+| --------------- | ---- | --------------------------------------------------------------------- |
+| `LLM_API_KEY`   | 否   | MiniMax key。**只有 H5 版写建议时需要**（小程序走规则引擎，不需要）   |
+| `LLM_BASE_URL`  | 否   | 默认 `https://api.minimaxi.com/anthropic`（注意鉴权头是 `x-api-key`） |
+| `LLM_MODEL`     | 否   | 默认 `MiniMax-M3`                                                     |
+| `ADVICE_SOURCE` | 否   | `llm`（H5）/ `rule`（小程序，无 LLM 调用，合规友好）                  |
+| `DATA_DIR`      | 否   | 默认 `./data`                                                         |
+| `PORT`          | 否   | 默认 `3000`                                                           |
+
+> 本地开发用 `dotenv` 读 `.env`（`server/src/index.ts` 顶部 `import 'dotenv/config'`）。
+> `.env` 已在 `.gitignore` 里，**不会被提交**。
 
 ### 3. 开发
 
@@ -76,7 +79,45 @@ npm run build:web       # uni build → web/dist/build/h5
 cd web && npx uni build -p mp-weixin   # → web/dist/build/mp-weixin
 ```
 
-### 5. 质量门禁
+### 5. Docker 部署（推荐）
+
+镜像里同时装了 API 和 H5 静态页，**单容器**搞定：
+
+```bash
+docker compose up -d --build              # 构建并启动（:3000）
+docker compose exec fitplan node server/dist/db/seed/run.js   # 灌食物库（离线，约 10 秒）
+open http://localhost:3000
+```
+
+数据持久化在 named volume `fitplan_fitplan-data`，重启不丢。
+
+**镜像特点**：
+
+- **自举建表** —— 服务启动时自动建好 22 张表，不需要单独跑迁移
+- **离线灌库** —— 1.1MB 的 CFCT 全量数据烘进了镜像，`db:seed` 不需要联网
+- **非 root 运行** —— 镜像里用 `node` 用户
+- **自带健康检查** —— `HEALTHCHECK` 打 `/api/health`
+
+**国内网络注意**（实测踩过的坑）：
+
+- `Dockerfile` 里 npm 用 `registry.npmmirror.com` + 5 次重试（直连 npmjs 偶发 ECONNRESET）
+- **不装编译工具链** —— better-sqlite3 v13 在 linux-arm64/glibc 有官方预编译包（7 秒装好），
+  而 `deb.debian.org` 在国内常常超时，装工具链会让构建多花十几分钟还可能失败
+- 基础镜像拉不下来时，用镜像站拉取后打本地标签：
+  ```bash
+  docker pull docker.m.daocloud.io/library/node:24-bookworm-slim
+  docker tag docker.m.daocloud.io/library/node:24-bookworm-slim node:24-bookworm-slim
+  docker build --pull=false -t fitplan:local .
+  ```
+
+**建议来源**（`.env` 或 compose 环境变量）：
+
+```bash
+ADVICE_SOURCE=rule   # 规则引擎：不调 LLM、不花钱、离线可用
+ADVICE_SOURCE=llm    # LLM 写文案；LLM 挂了会自动降级回 rule
+```
+
+### 6. 质量门禁
 
 ```bash
 npm run verify          # lint + typecheck + test(504) + build
@@ -115,6 +156,7 @@ LLM 返回的数字会被本地算出的值**覆盖**；候选表里找不到的
 个人主体即可上架（不需要营业执照、不需要微信认证）——因为小程序版**不使用 AI 生成文本**。
 
 上架前需要：
+
 1. 小程序备案（7–20 工作日）
 2. 域名 ICP 备案 + HTTPS 证书
 3. 微信后台配置 **request 白名单**（不再需要 uploadFile —— 没有文件上传了）

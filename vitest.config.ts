@@ -16,7 +16,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['shared/tests/**/*.test.ts', 'server/tests/**/*.test.ts'],
+    include: [
+      'shared/tests/**/*.test.ts',
+      'server/tests/**/*.test.ts',
+      'web/tests/**/*.test.ts',
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],

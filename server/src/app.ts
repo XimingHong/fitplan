@@ -138,6 +138,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       list: false, // 绝不开放目录列表
       maxAge: '365d',
       immutable: true,
+      // ⚠️ HTML 入口【不能】长缓存
+      //    带 hash 的 /assets/* 可以永久缓存，但 index.html 不行 ——
+      //    浏览器缓存了旧的 index.html 就会一直加载旧版本的 JS，
+      //    表现为「白屏 / 接口 404」，而且刷新也救不回来（要强刷）。
+      setHeaders(reply, filePath) {
+        if (filePath.endsWith('.html')) {
+          reply.header('cache-control', 'no-cache, must-revalidate');
+        }
+      },
     });
   }
 

@@ -15,6 +15,36 @@ INSERT OR IGNORE INTO user (id,username,display_name,is_default) VALUES (1,'me',
 -- 最多一个默认用户（单用户模式用它兜底；将来多用户时改由 token 解析）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_user_single_default ON user(is_default) WHERE is_default = 1;
 
+-- ============ 登录身份与会话（多用户 / 微信小程序）============
+-- 登录身份：把「外部账号」映射到内部 user
+--   provider = 'wechat' | 'phone' | 'local'
+--   provider_user_id = 微信 openid / 手机号
+-- ⚠️ 与 user 表【分离】是刻意的：user 是内部身份，identity 是登录方式。
+--    一个用户可以有多个登录方式（微信 + 手机号），一个登录方式只属于一个用户。
+CREATE TABLE IF NOT EXISTS user_identity (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id           INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  provider          TEXT    NOT NULL,
+  provider_user_id  TEXT    NOT NULL,
+  union_id          TEXT,
+  extra_json        TEXT,
+  created_at        TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+  UNIQUE (provider, provider_user_id),
+  UNIQUE (user_id, provider)
+);
+CREATE INDEX IF NOT EXISTS idx_user_identity_user ON user_identity(user_id);
+
+-- 会话 token（随机串，可撤销）
+CREATE TABLE IF NOT EXISTS auth_session (
+  token       TEXT    PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  provider    TEXT    NOT NULL,
+  expires_at  TEXT    NOT NULL,
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_auth_session_user ON auth_session(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_session_exp  ON auth_session(expires_at);
+
 -- ============ B. 全局参考数据（无 user_id） ============
 CREATE TABLE IF NOT EXISTS food (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -36,6 +36,27 @@ const envSchema = z.object({
    */
   ADVICE_SOURCE: z.enum(['llm', 'rule']).default('llm'),
 
+  /**
+   * 认证模式
+   *   single = 单用户自用：没有 token 时落到默认用户（本地 Docker / 自用 H5）
+   *   multi  = 多用户：必须带 token，否则 401（微信小程序多人共用时用）
+   *
+   * ⚠️ 绝不能在 multi 模式下静默落到默认用户 —— 那等于谁都能读到默认用户的数据。
+   */
+  AUTH_MODE: z.enum(['single', 'multi']).default('single'),
+
+  // ===== 微信小程序登录 =====
+  WECHAT_APP_ID: z.string().default(''),
+  WECHAT_APP_SECRET: z.string().default(''),
+  /**
+   * 微信登录的【开发模拟】开关
+   *
+   * ⚠️ 开启后 `code` 形如 `dev:<openid>` 会直接当 openid 用（不联网），
+   *    方便本地/测试跑通完整登录流程。
+   * ⚠️ 生产环境【必须保持 false】—— 否则任何人都能伪造任意用户的身份。
+   */
+  WECHAT_DEV_MOCK: z.enum(['true', 'false']).default('false'),
+
   RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(120),
   RATE_LIMIT_RECOGNIZE_MAX: z.coerce.number().int().positive().default(20),
 

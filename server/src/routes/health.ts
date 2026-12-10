@@ -17,7 +17,8 @@ export async function registerHealthRoutes(
 ): Promise<void> {
   const { env, repos } = deps;
 
-  app.get('/api/health', async (request) => {
+  // ⚠️ auth: false —— 容器 HEALTHCHECK 不带 token
+  app.get('/api/health', { config: { auth: false } }, async (request) => {
     const ownerId = requireOwnerId(request);
 
     const counts = {

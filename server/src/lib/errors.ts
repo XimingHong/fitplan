@@ -7,6 +7,8 @@
 /** 错误码表 */
 export const ERROR_CODES = {
   VALIDATION_FAILED: 40001,
+  UNAUTHORIZED: 40101,
+  BAD_GATEWAY: 50201,
   NOT_FOUND: 40401,
   FORBIDDEN: 40402,
   RATE_LIMITED: 42901,
@@ -50,6 +52,16 @@ export class AppError extends Error {
   /** 越权（跨用户访问） */
   static forbidden(message = '无权访问该资源'): AppError {
     return new AppError(ERROR_CODES.FORBIDDEN, 403, message);
+  }
+
+  /** 未登录 / 登录失效 */
+  static unauthorized(message = '未登录'): AppError {
+    return new AppError(ERROR_CODES.UNAUTHORIZED, 401, message);
+  }
+
+  /** 上游服务异常（微信 jscode2session 等） */
+  static badGateway(message: string, cause?: unknown): AppError {
+    return new AppError(ERROR_CODES.BAD_GATEWAY, 502, message, { cause });
   }
 
   /** 外部模型不可用（可降级） */

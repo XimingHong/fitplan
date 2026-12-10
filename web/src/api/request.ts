@@ -1,4 +1,5 @@
 import { apiUrl } from '@/config';
+import { ensureLogin, getToken } from '@/utils/auth';
 
 /**
  * 请求封装
@@ -40,6 +41,21 @@ export interface RequestOptions {
   timeout?: number;
   /** 失败时是否弹 toast（默认 true） */
   showError?: boolean;
+  /** 内部用：标记已经重试过（防止 401 无限重试） */
+  retried?: boolean;
+}
+
+/**
+ * 请求头
+ *
+ * ⚠️ 带上 token —— 多用户模式（AUTH_MODE=multi）下后端靠它识别用户。
+ *    单用户模式下没有 token 也行（后端落到默认用户）。
+ */
+function buildHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const token = getToken();
+  if (token) headers['authorization'] = `Bearer ${token}`;
+  return headers;
 }
 
 /** 统一的错误提示 */
@@ -60,7 +76,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         method: method as 'GET' | 'POST' | 'PUT' | 'DELETE',
         data: data as Record<string, unknown>,
         timeout,
-        header: { 'content-type': 'application/json' },
+        header: buildHeaders(),
         success: (r) => resolve(r as { statusCode: number; data: unknown }),
         fail: (err: unknown) => reject(err instanceof Error ? err : new Error(String(err))),
       });
@@ -70,10 +86,18 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     if (!body || typeof body.code !== 'number') {
       throw new ApiError(-1, '服务器返回了无法识别的数据', res.data);
     }
-    if (body.code !== 0) {
-      throw new ApiError(body.code, body.msg ?? ERROR_MESSAGES[body.code] ?? '请求失败', body);
+    if (body.code === 0) return body.data as T;
+
+    // ⚠️ 401 且还没重试过 → 重新登录后重试一次
+    //    （token 过期是常态：会话 30 天有效，但用户可能很久没用）
+    if (body.code === 40101 && !options.retried) {
+      const ok = await ensureLogin(true);
+      if (ok) {
+        return request<T>(path, { ...options, retried: true });
+      }
     }
-    return body.data as T;
+
+    throw new ApiError(body.code, body.msg ?? ERROR_MESSAGES[body.code] ?? '请求失败', body);
   } catch (err) {
     if (err instanceof ApiError) {
       if (showError) notify(err.message);

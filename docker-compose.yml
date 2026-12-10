@@ -21,6 +21,14 @@ services:
       LLM_API_KEY: '${LLM_API_KEY:-}'
       LLM_MODEL: '${LLM_MODEL:-MiniMax-M3}'
       LLM_TIMEOUT_MS: '60000'
+      # 认证模式：single=单用户自用（无 token 落默认用户）；multi=多用户（必须带 token）
+      AUTH_MODE: '${AUTH_MODE:-single}'
+      # 微信小程序登录
+      WECHAT_APP_ID: '${WECHAT_APP_ID:-}'
+      WECHAT_APP_SECRET: '${WECHAT_APP_SECRET:-}'
+      # ⚠️ 开发模拟开关：开启后 code=dev:<openid> 直接当 openid（不联网）
+      #    生产部署必须保持 false
+      WECHAT_DEV_MOCK: '${WECHAT_DEV_MOCK:-false}'
       # 跨域（H5 与 API 同源时不需要填）
       CORS_ORIGINS: '${CORS_ORIGINS:-}'
       RATE_LIMIT_GLOBAL_MAX: '120'

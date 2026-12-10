@@ -13,6 +13,7 @@ import { registerWeightRoutes } from './weight.js';
 import { registerHealthRoutes } from './health.js';
 import { registerAdviceRoutes } from './advice.js';
 import { registerWorkoutRoutes } from './workouts.js';
+import { registerAuthRoutes } from './auth.js';
 import { createWorkoutService } from '../service/workoutService.js';
 import { createLlmProvider } from '../providers/llm.js';
 import { createAdviceService } from '../service/adviceService.js';
@@ -78,11 +79,13 @@ export async function routes(app: FastifyInstance): Promise<void> {
     },
   });
 
+  await registerAuthRoutes(app, { authService: app.getDecorator('authService') });
   await registerProfileRoutes(app, { profileService, weightService });
   await registerAdviceRoutes(app, { adviceService });
   await registerPlanRoutes(app, { planService, repos, profileService });
   await registerFoodRoutes(app, { repos });
   await registerMealRoutes(app, { repos });
+  // authService / authMode 已在 app.ts 里 decorate（request-context 的 hook 需要）
   const workoutService = createWorkoutService({
     db: app.getDecorator('db'),
     planRepo: repos.plan,

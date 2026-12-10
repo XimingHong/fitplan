@@ -1,39 +1,51 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { AppError } from '../lib/errors.js';
+import type { AuthService } from '../service/authService.js';
 
 /**
  * 请求上下文：注入 request.ownerId（多用户隔离的唯一入口）
  *
  * 解析顺序：
- *   1. Authorization: Bearer <token>   —— 将来接微信登录（token → user）
+ *   1. Authorization: Bearer <token>   —— 微信登录 / 开发登录拿到的会话 token
  *   2. x-user-id 头                   —— ⚠️ 仅开发环境，生产环境必须禁用
- *   3. 默认用户（is_default = 1）
+ *   3. 默认用户（is_default = 1）       —— 仅 AUTH_MODE=single 时允许
  *
  * ⚠️ 规则六（§10.3.1）：x-user-id 在【生产环境必须忽略】，
  *    否则任何人可以传任意 user_id 直接读别人的数据。
+ * ⚠️ AUTH_MODE=multi 时没有 token 一律 401 —— 绝不静默落到默认用户。
  */
 
 declare module 'fastify' {
   interface FastifyRequest {
     ownerId: number;
   }
+  interface FastifyInstance {
+    authService: AuthService;
+    authMode: 'single' | 'multi';
+  }
 }
 
 /** 默认用户 id（与种子数据里的 user id=1 对应） */
 const DEFAULT_OWNER_ID = 1;
 
-function resolveOwnerId(request: FastifyRequest): number {
+interface ResolveDeps {
+  authService: AuthService;
+  authMode: 'single' | 'multi';
+}
+
+async function resolveOwnerId(request: FastifyRequest, deps: ResolveDeps): Promise<number> {
   const isProd = process.env['NODE_ENV'] === 'production';
 
-  // ① Bearer token（预留：将来接微信登录时在这里换成 token → user_id）
+  // ① Bearer token（微信登录 / 开发登录拿到的会话）
   const auth = request.headers.authorization;
   if (auth?.startsWith('Bearer ')) {
     const token = auth.slice(7).trim();
-    // TODO: 解析 token → ownerId。接微信登录前先不实现，未识别的 token 视为无效。
-    if (token.length > 0 && !isProd) {
-      const parsed = Number.parseInt(token, 10);
-      if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    if (token.length > 0) {
+      const userId = deps.authService.resolveToken(token);
+      if (userId !== null) return userId;
+      // ⚠️ token 无效 —— 直接报错，不要静默降级（否则会掩盖认证 bug）
+      throw AppError.unauthorized('登录已失效，请重新登录');
     }
   }
 
@@ -47,8 +59,10 @@ function resolveOwnerId(request: FastifyRequest): number {
     }
   }
 
-  // ③ 默认用户
-  return DEFAULT_OWNER_ID;
+  // ③ 默认用户 —— 仅单用户模式
+  if (deps.authMode === 'single') return DEFAULT_OWNER_ID;
+
+  throw AppError.unauthorized('未登录');
 }
 
 export const requestContextPlugin = fp(
@@ -58,11 +72,17 @@ export const requestContextPlugin = fp(
   async (app): Promise<void> => {
     app.decorateRequest('ownerId', 0);
 
-    // ⚠️ 必须 async —— Fastify 的 hookRunner 只在返回值是 Promise 时才继续链条
-    //    （`if (result && typeof result.then === 'function')`）。
-    //    写同步 hook 且不调 next() → 链条停住 → 请求永久挂起（实测）。
     app.addHook('onRequest', async (request: FastifyRequest, _reply: FastifyReply) => {
-      request.ownerId = resolveOwnerId(request);
+      // ⚠️ 公开路由豁免认证 —— 登录接口本身就是「还没有 token」的入口，
+      //    如果也走认证钩子，多用户模式下会永远 401，谁都登不进来。
+      if (request.routeOptions.config?.['auth'] === false) {
+        request.ownerId = DEFAULT_OWNER_ID;
+        return;
+      }
+      request.ownerId = await resolveOwnerId(request, {
+        authService: app.authService,
+        authMode: app.authMode,
+      });
     });
   },
   { name: 'request-context' },

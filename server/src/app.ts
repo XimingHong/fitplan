@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { loadEnv, type Env } from './env.js';
 import { createDb } from './db/connection.js';
 import { ensureSchema } from './db/migrate.js';
+import { createAuthService } from './service/authService.js';
 import { createRepos } from './db/context.js';
 import { errorHandlerPlugin } from './plugins/error-handler.js';
 import { requestContextPlugin } from './plugins/request-context.js';
@@ -75,6 +76,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   await app.register(errorHandlerPlugin);
 
   // ② 请求上下文（ownerId）
+  //    ⚠️ authService / authMode 必须在 register 之前 decorate ——
+  //    request-context 的 onRequest hook 里要用它们解析 token
+  app.decorate('authService', createAuthService({ db, env }));
+  app.decorate('authMode', env.AUTH_MODE);
   await app.register(requestContextPlugin);
 
   // ③ 安全响应头

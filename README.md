@@ -117,7 +117,30 @@ ADVICE_SOURCE=rule   # 规则引擎：不调 LLM、不花钱、离线可用
 ADVICE_SOURCE=llm    # LLM 写文案；LLM 挂了会自动降级回 rule
 ```
 
-### 6. 质量门禁
+### 6. 小程序：跑在微信开发者工具里
+
+```bash
+bash scripts/open-mp.sh        # 构建 + 校验 + 打开开发者工具
+bash scripts/check-mp.sh       # 只做产物验收（9 项，不需要 GUI）
+```
+
+**首次使用需要你做两件事**（都是一次性的）：
+
+1. **扫码登录** —— 开发者工具右上角，用你的微信扫一下
+2. **开启服务端口** —— 工具 → 设置 → 安全设置 → 「服务端口」→ 开启
+   （开启后 `scripts/open-mp.sh` 才能自动打开项目；不开也能手动「导入项目」）
+
+**模拟器里请求失败时**：详情 → 本地设置 → 勾选
+「不校验合法域名、web-view 业务域名、TLS 版本以及 HTTPS 证书」。
+
+**后端要跑着**：`docker compose up -d`（小程序默认连 `http://127.0.0.1:3000`）。
+
+> ⚠️ **小程序的 API base 必须是完整域名** —— `wx.request` 不接受相对 URL。
+> 所以小程序构建时走条件编译，把默认值设成 `http://127.0.0.1:3000`
+> （`web/src/config/index.ts` 里的 `#ifdef MP-WEIXIN`）。
+> 真机预览/发布时改成已备案的 HTTPS 域名。
+
+### 7. 质量门禁
 
 ```bash
 npm run verify          # lint + typecheck + test(504) + build

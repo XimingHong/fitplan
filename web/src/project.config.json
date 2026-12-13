@@ -1,0 +1,49 @@
+{
+  "appid": "wx0000000000000000",
+  "projectname": "FitPlan",
+  "description": "个人健身饮食记录：训练计划 + 饮食计划 + 每日建议",
+  "compileType": "miniprogram",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "minifyWXSS": true,
+    "showShadowRootInWxmlPanel": true,
+    "checkInvalidKey": true,
+    "ignoreUploadUnusedFiles": true,
+    "useMultiFrameRuntime": true,
+    "useApiHook": true,
+    "useIsolateContext": true,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "首页",
+          "pathName": "pages/index/index",
+          "query": "",
+          "scene": null
+        },
+        {
+          "name": "建议",
+          "pathName": "pages/advice/advice",
+          "query": "",
+          "scene": null
+        },
+        {
+          "name": "记录",
+          "pathName": "pages/record/record",
+          "query": "",
+          "scene": null
+        }
+      ]
+    }
+  }
+}

@@ -22,14 +22,29 @@ const env: ImportMetaEnv = import.meta.env;
  * ⚠️ 用条件编译而不是读 UNI_PLATFORM —— vite 只注入 VITE_* 变量，
  *    `import.meta.env.UNI_PLATFORM` 在构建产物里是 undefined。
  */
-// #ifdef MP-WEIXIN
-// eslint-disable-next-line no-useless-assignment -- 条件编译：构建时只保留其中一份，
-//   但 ESLint 看的是未预处理源码，会把两份都当成赋值
-const DEFAULT_API_BASE = 'http://127.0.0.1:3000';
-// #endif
-// #ifndef MP-WEIXIN
-const DEFAULT_API_BASE = '';
-// #endif
+/**
+ * 各平台的 API 默认 origin
+ *
+ * ⚠️ 微信小程序的 `wx.request` **不接受相对 URL**，必须是完整域名。
+ *    开发者工具模拟器跑在宿主机上，所以默认用 127.0.0.1:3000（配合
+ *    manifest 里的 urlCheck:false，模拟器不会校验域名）。
+ *    真机预览/发布时必须改成已备案的 HTTPS 域名。
+ *
+ * ⚠️ 用条件编译而不是读 UNI_PLATFORM —— vite 只注入 VITE_* 变量，
+ *    `import.meta.env.UNI_PLATFORM` 在构建产物里是 undefined。
+ *
+ * ⚠️ 用 IIFE 包起来：条件编译在构建期只保留其中一个 return，
+ *    但 TS 和 ESLint 看的是【未预处理的源码】—— 两个平级的 const 会报
+ *    "Cannot redeclare block-scoped variable"，包进函数作用域就没这问题。
+ */
+const DEFAULT_API_BASE = ((): string => {
+  // #ifdef MP-WEIXIN
+  return 'http://127.0.0.1:3000';
+  // #endif
+  // #ifndef MP-WEIXIN
+  return '';
+  // #endif
+})();
 
 export const config = {
   /** 运行环境 */

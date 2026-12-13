@@ -6,6 +6,7 @@ import {
   type TrainingPlan,
 } from '@fit/shared';
 import type { ExerciseRepo, PlanRepo } from '../repository/exerciseRepo.js';
+import type { Db } from '../db/connection.js';
 import { AppError } from '../lib/errors.js';
 
 /**
@@ -19,6 +20,8 @@ import { AppError } from '../lib/errors.js';
 export interface PlanServiceDeps {
   exerciseRepo: ExerciseRepo;
   planRepo: PlanRepo;
+  /** 用于把"落库整段"包进事务 */
+  db: Db;
   /**
    * 取当前用户的运动损伤避让约束
    *
@@ -39,7 +42,7 @@ export interface GenerateTrainingInput {
 }
 
 export function createPlanService(deps: PlanServiceDeps) {
-  const { exerciseRepo, planRepo } = deps;
+  const { exerciseRepo, planRepo, db } = deps;
 
   /** 生成训练计划并落库 */
   const generateTraining = (input: GenerateTrainingInput): TrainingPlan => {
@@ -70,46 +73,50 @@ export function createPlanService(deps: PlanServiceDeps) {
 
     const plan = buildPlan(pool, ctx);
 
-    // 落库（替换当前 active 计划）
-    const planId = planRepo.create(input.userId, {
-      name: `${plan.splitType} · ${plan.freqPerWeek}次/周`,
-      splitType: plan.splitType,
-      freqPerWeek: plan.freqPerWeek,
-      equipment: input.equipment,
-      focus: input.focus,
-      generatedBy: 'template',
-      notes:
-        constraints.length > 0
-          ? `难度上限：${maxDifficulty}；已避开：${constraints.map((c) => c.label).join('、')}`
-          : `难度上限：${maxDifficulty}`,
-    });
-
-    plan.days.forEach((day, dayIndex) => {
-      const dayId = planRepo.createDay(planId, {
-        dayIndex,
-        name: day.name,
-        focusParts: JSON.stringify(day.focusParts),
-        positionNote: weekdayLabel(dayIndex, input.trainingFreq),
-        skipped: day.skipped,
-        dayNote: day.note ?? null,
-        restReason: day.restReason,
+    // ⚠️ 落库整段必须在一个事务里 —— 中途失败（比如训练日 INSERT 报错）会留下
+    //    「有计划但一条训练日都没有」的半截数据，用户看到的是空计划，
+    //    而且原计划已经被置为 inactive —— 计划直接消失。
+    db.transaction(() => {
+      const planId = planRepo.create(input.userId, {
+        name: `${plan.splitType} · ${plan.freqPerWeek}次/周`,
+        splitType: plan.splitType,
+        freqPerWeek: plan.freqPerWeek,
+        equipment: input.equipment,
+        focus: input.focus,
+        generatedBy: 'template',
+        notes:
+          constraints.length > 0
+            ? `难度上限：${maxDifficulty}；已避开：${constraints.map((c) => c.label).join('、')}`
+            : `难度上限：${maxDifficulty}`,
       });
-      day.exercises.forEach((ex) => {
-        const exerciseId = idByName.get(ex.name);
-        if (exerciseId === undefined) return; // 库里没有这个动作 → 跳过（不写脏数据）
-        const exercise = pool.find((p) => p.name === ex.name);
-        planRepo.addDayExercise(dayId, {
-          exerciseId,
-          position: ex.position,
-          sets: ex.sets,
-          reps: ex.reps,
-          restSec: ex.restSec,
-          weightKg: null,
-          keyPoints: exercise?.keyPoints.join('；') ?? null,
-          isCustom: false,
+
+      plan.days.forEach((day, dayIndex) => {
+        const dayId = planRepo.createDay(planId, {
+          dayIndex,
+          name: day.name,
+          focusParts: JSON.stringify(day.focusParts),
+          positionNote: weekdayLabel(dayIndex, input.trainingFreq),
+          skipped: day.skipped,
+          dayNote: day.note ?? null,
+          restReason: day.restReason,
+        });
+        day.exercises.forEach((ex) => {
+          const exerciseId = idByName.get(ex.name);
+          if (exerciseId === undefined) return; // 库里没有这个动作 → 跳过（不写脏数据）
+          const exercise = pool.find((p) => p.name === ex.name);
+          planRepo.addDayExercise(dayId, {
+            exerciseId,
+            position: ex.position,
+            sets: ex.sets,
+            reps: ex.reps,
+            restSec: ex.restSec,
+            weightKg: null,
+            keyPoints: exercise?.keyPoints.join('；') ?? null,
+            isCustom: false,
+          });
         });
       });
-    });
+    })();
 
     return plan;
   };

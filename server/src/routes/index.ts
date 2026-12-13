@@ -47,6 +47,7 @@ export async function routes(app: FastifyInstance): Promise<void> {
   const preferenceService = createPreferenceService({ repo: repos.preference });
 
   const planService = createPlanService({
+    db: app.getDecorator('db'),
     exerciseRepo: repos.exercise,
     // ⚠️ 运动损伤避让：生成计划时读当前用户的约束
     getConstraints: (userId: number) => preferenceService.getConstraints(userId),

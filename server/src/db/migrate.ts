@@ -28,6 +28,66 @@ function findSchemaPath(): string | null {
   return null;
 }
 
+/**
+ * 加列迁移
+ *
+ * ⚠️ **这是必须的**：SQLite 的 `CREATE TABLE IF NOT EXISTS` 遇到已存在的表
+ *    **什么都不做** —— 它不会给老库补上新增的列。
+ *    结果就是：新代码 INSERT 一个新列 → `no such column` → 写入失败，
+ *    而表还在、结构还是老的（静默损坏）。
+ *
+ *    所以每次 schema.sql 加了列，都必须在这里登记一条。
+ */
+interface ColumnMigration {
+  table: string;
+  column: string;
+  /** ALTER TABLE 语句 */
+  ddl: string;
+}
+
+/** 列迁移清单 */
+const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
+  // 2026-12：运动损伤避让
+  {
+    table: 'training_day',
+    column: 'skipped_json',
+    ddl: "ALTER TABLE training_day ADD COLUMN skipped_json TEXT NOT NULL DEFAULT '[]'",
+  },
+  {
+    table: 'training_day',
+    column: 'day_note',
+    ddl: 'ALTER TABLE training_day ADD COLUMN day_note TEXT',
+  },
+  {
+    table: 'training_day',
+    column: 'rest_reason',
+    ddl: 'ALTER TABLE training_day ADD COLUMN rest_reason TEXT',
+  },
+];
+
+/** 表里是否已有某列 */
+function hasColumn(db: Db, table: string, column: string): boolean {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return cols.some((c) => c.name === column);
+}
+
+/** 执行加列迁移（幂等） */
+function applyColumnMigrations(db: Db): string[] {
+  const applied: string[] = [];
+  for (const m of COLUMN_MIGRATIONS) {
+    const tableExists = db
+      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name = ?`)
+      .get(m.table) as { name: string } | undefined;
+    // 表都不存在 → 由 CREATE TABLE 建出来时就会带上这些列
+    if (!tableExists) continue;
+    if (hasColumn(db, m.table, m.column)) continue;
+
+    db.exec(m.ddl);
+    applied.push(`${m.table}.${m.column}`);
+  }
+  return applied;
+}
+
 /** 把 schema.sql 应用到一个已打开的连接上（幂等 —— 全部 CREATE IF NOT EXISTS） */
 export async function applySchema(db: Db): Promise<void> {
   const path = findSchemaPath();
@@ -39,6 +99,13 @@ export async function applySchema(db: Db): Promise<void> {
   }
   const sql = await readFile(path, 'utf-8');
   db.exec(sql);
+
+  // ⚠️ 建表之后必须补列 —— CREATE TABLE IF NOT EXISTS 不会改已存在的表
+  const added = applyColumnMigrations(db);
+  if (added.length > 0) {
+    process.stdout.write(`   数据库补列：${added.join('、')}\n`);
+  }
+
   db.prepare(
     `INSERT OR IGNORE INTO schema_migration (version, applied_at)
      VALUES (1, datetime('now','localtime'))`,

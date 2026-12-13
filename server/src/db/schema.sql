@@ -169,6 +169,44 @@ CREATE TABLE IF NOT EXISTS user_profile (
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- ============ 锻炼偏好（一般个人信息）============
+-- ⚠️ 与「运动损伤」分开：偏好是"我想怎么练"，损伤是"我不能怎么练"。
+--    偏好不是敏感信息，可以进 LLM 的 facts；损伤是。
+CREATE TABLE IF NOT EXISTS user_exercise_pref (
+  user_id          INTEGER PRIMARY KEY REFERENCES user(id) ON DELETE CASCADE,
+  preferred_types  TEXT    NOT NULL DEFAULT '[]',   -- JSON: ['strength','cardio',...]
+  avoid_types      TEXT    NOT NULL DEFAULT '[]',   -- JSON
+  session_minutes  INTEGER NOT NULL DEFAULT 45 CHECK (session_minutes BETWEEN 10 AND 180),
+  intensity        TEXT    NOT NULL DEFAULT 'moderate'
+                   CHECK (intensity IN ('light','moderate','challenging')),
+  preferred_time   TEXT    NOT NULL DEFAULT 'any'
+                   CHECK (preferred_time IN ('any','morning','evening')),
+  cardio_minutes   INTEGER NOT NULL DEFAULT 0 CHECK (cardio_minutes BETWEEN 0 AND 60),
+  notes            TEXT,
+  updated_at       TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- ============ 运动损伤 / 功能损伤（【敏感个人信息】· 健康信息）============
+-- ⚠️ 用户直接拥有的实体 → 带 user_id（符合 3NF）
+-- ⚠️ description 是用户自述，属于健康信息：
+--    · 只存本地 SQLite（文件权限 0600）
+--    · 绝不进入 LLM 的 facts（避免向第三方传输敏感个人信息）
+--    · 绝不进日志
+CREATE TABLE IF NOT EXISTS user_condition (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  condition_key   TEXT    NOT NULL,        -- 'knee' | 'ankle' | ... | 'custom'
+  body_part       TEXT    NOT NULL,        -- 展示用：膝盖 / 腰部 / ...
+  severity        TEXT    NOT NULL DEFAULT 'mild'
+                  CHECK (severity IN ('mild','moderate','severe')),
+  description     TEXT,                   -- 用户自述（敏感）
+  avoid_parts     TEXT    NOT NULL DEFAULT '[]',   -- 自定义时用户显式指定
+  avoid_patterns  TEXT    NOT NULL DEFAULT '[]',
+  created_at      TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at      TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_user_condition_user ON user_condition(user_id);
+
 CREATE TABLE IF NOT EXISTS weight_log (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id      INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
@@ -321,6 +359,13 @@ CREATE TABLE IF NOT EXISTS training_day (
   name          TEXT    NOT NULL,
   focus_parts   TEXT    NOT NULL DEFAULT '[]',
   position_note TEXT,
+  -- 因运动损伤而被跳过的动作（JSON: [{name, reason, role}]）
+  -- ⚠️ 这是【生成时的快照】—— 展示给用户看"为什么今天没有深蹲"
+  skipped_json  TEXT    NOT NULL DEFAULT '[]',
+  -- 这一天的说明（如"因运动损伤调整为通用训练"）
+  day_note      TEXT,
+  -- 非空 = 这天是休息日及原因
+  rest_reason   TEXT,
   created_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
   UNIQUE (plan_id, day_index)
 );

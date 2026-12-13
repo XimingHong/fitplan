@@ -10,6 +10,14 @@ import type { Focus } from '../types/profile.js';
 
 // ===== 类型 =====
 
+import {
+  difficultyLimit,
+  findViolatingConstraint,
+  isExcluded,
+  INJURY_DISCLAIMER,
+} from './conditions.js';
+import type { AvoidConstraint } from './conditions.js';
+
 export type Part =
   | 'chest'
   | 'back'
@@ -101,12 +109,61 @@ export interface PlannedDay {
   exercises: PlannedExercise[];
   /** 预计时长（分钟） */
   durationMin: number;
+  /**
+   * 因避让约束而被跳过的动作（附原因）
+   *
+   * ⚠️ 展示给用户看 —— 让他知道"为什么今天没有深蹲"，
+   *    而不是以为计划漏了内容。
+   */
+  skipped: SkippedExercise[];
+  /**
+   * 这一天的说明（比如"因膝伤调整为通用训练"）
+   */
+  note?: string | null;
+  /**
+   * 非空 = 这天是休息日（所有可用动作都被避让了）
+   *
+   * ⚠️ **绝不允许静默给一个空训练日** —— 用户看到空白会以为 App 坏了。
+   *    明确标成休息日并说明原因，比塞一个伤的动作进去安全。
+   */
+  restReason: string | null;
+}
+
+/** 被跳过的动作 */
+export interface SkippedExercise {
+  name: string;
+  /** 命中的约束标签（如"膝关节"） */
+  reason: string;
+  /** 该动作原本的角色 */
+  role: SlotRole;
 }
 
 export interface TrainingPlan {
   splitType: string;
   freqPerWeek: number;
   days: PlannedDay[];
+  /**
+   * 针对用户损伤的训练提示（每个损伤一条）
+   *
+   * ⚠️ 本地生成，**绝不进 LLM**（健康信息不出本机）。
+   */
+  safetyNotes: SafetyNote[];
+  /** 全局免责声明 */
+  disclaimer: string;
+}
+
+/** 针对某条损伤的训练提示 */
+export interface SafetyNote {
+  /** 约束 key */
+  key: string;
+  /** 部位名 */
+  label: string;
+  /** 训练建议 */
+  guidance: string;
+  /** 替代方向 */
+  alternatives: string[];
+  /** 一共跳过了几个动作 */
+  skippedCount: number;
 }
 
 // ===== 常量表 =====
@@ -343,6 +400,15 @@ export interface PlanContext {
   focus: Focus;
   /** 允许的最高难度 */
   maxDifficulty: Difficulty;
+  /**
+   * 运动损伤避让约束（可选）
+   *
+   * ⚠️ 带约束时，编排器会：
+   *   ① 排除命中约束的动作
+   *   ② 记录被排除的动作与原因（给用户看"为你的膝伤跳过了什么"）
+   *   ③ 把难度上限压到约束要求的水平
+   */
+  constraints?: readonly AvoidConstraint[];
 }
 
 /**
@@ -409,6 +475,8 @@ interface PickContext {
   pool: readonly ExerciseSeed[];
   allowed: readonly EquipmentType[];
   maxDifficulty: Difficulty;
+  /** 运动损伤避让约束 */
+  constraints: readonly AvoidConstraint[];
   /** 本天已选动作 */
   used: PlannedExercise[];
   /** 本天已用次数：part → 次数，subPart → 次数 */
@@ -439,6 +507,8 @@ export function pickExercise(pattern: Pattern, part: Part, ctx: PickContext): Ex
     // ⚠️ 器械过滤：home 用户不能出现 barbell / machine
     .filter((ex) => ctx.allowed.includes(ex.equipment))
     .filter((ex) => DIFFICULTY_RANK[ex.difficulty] <= DIFFICULTY_RANK[ctx.maxDifficulty])
+    // ⚠️ 运动损伤避让：命中约束的动作直接排除
+    .filter((ex) => !isExcluded(ex, ctx.constraints))
     .filter((ex) => !partQuotaReached(ex, ctx))
     .filter((ex) => !isDuplicate(ex, ctx))
     .sort((a, b) => {
@@ -468,10 +538,20 @@ export function buildDay(
   ctx: PlanContext,
 ): PlannedDay {
   const allowed = EQUIPMENT_ALLOWED[ctx.equipment];
+  const constraints = ctx.constraints ?? [];
+
+  // ⚠️ 约束的难度上限比用户偏好更严 → 取更严的
+  const limit = difficultyLimit(constraints);
+  const maxDifficulty: Difficulty =
+    limit !== null && DIFFICULTY_RANK[limit] < DIFFICULTY_RANK[ctx.maxDifficulty]
+      ? limit
+      : ctx.maxDifficulty;
+
   const pickCtx: PickContext = {
     pool,
     allowed,
-    maxDifficulty: ctx.maxDifficulty,
+    maxDifficulty,
+    constraints,
     used: [],
     partCount: new Map(),
     subPartCount: new Map(),
@@ -479,10 +559,24 @@ export function buildDay(
 
   const presets = SETS_REPS_REST[ctx.focus];
   const exercises: PlannedExercise[] = [];
+  const skipped: SkippedExercise[] = [];
+  const skippedSeen = new Set<string>();
   let position = 0;
 
   for (const slot of template.slots) {
     for (let i = 0; i < slot.count; i++) {
+      // ⚠️ 先记下"本该用但被避让的动作" —— 用户要看到"为什么少了深蹲"
+      if (constraints.length > 0) {
+        for (const cand of pool) {
+          if (cand.pattern !== slot.pattern || cand.part !== slot.part) continue;
+          const violated = findViolatingConstraint(cand, constraints);
+          if (violated && !skippedSeen.has(cand.name)) {
+            skippedSeen.add(cand.name);
+            skipped.push({ name: cand.name, reason: violated.label, role: slot.role });
+          }
+        }
+      }
+
       const found = resolveSlot(slot, pickCtx);
       if (!found) continue;
 
@@ -509,13 +603,79 @@ export function buildDay(
     }
   }
 
+  // ⚠️ 一个动作都没排出来（该部位的所有动作都被避让了）——
+  //    绝不能返回一个空训练日。先试通用替代日，再退到休息日。
+  let dayNote: string | null = null;
+  if (exercises.length === 0 && constraints.length > 0) {
+    const generic = buildGenericDay(pool, ctx, pickCtx);
+    if (generic.length > 0) {
+      exercises.push(...generic);
+      dayNote = '因运动损伤调整为通用训练（已避开不适动作）';
+    }
+  }
+
+  const restReason =
+    exercises.length === 0
+      ? constraints.length > 0
+        ? '可用动作都被当前的运动损伤避让了，今天休息'
+        : '动作库里没有匹配的动作'
+      : null;
+
   return {
     dayIndex: 0,
     name: template.name,
     focusParts: template.focusParts,
     exercises,
     durationMin: estimateDurationMin({ exercises }),
+    skipped,
+    note: dayNote,
+    restReason,
   };
+}
+
+/**
+ * 通用替代日：当原定训练日的所有动作都被避让时，用【其他部位】的动作凑一天
+ *
+ * ⚠️ 目标：既不空、也不塞伤的动作 —— 换一个不冲突的部位练。
+ */
+function buildGenericDay(
+  pool: readonly ExerciseSeed[],
+  ctx: PlanContext,
+  pickCtx: PickContext,
+): PlannedExercise[] {
+  const presets = SETS_REPS_REST[ctx.focus];
+  const out: PlannedExercise[] = [];
+
+  // 取没被避让、还没用过的动作，按"同 pattern 不同 part"优先
+  const candidates = pool
+    .filter((ex) => !isExcluded(ex, pickCtx.constraints))
+    .filter((ex) => pickCtx.allowed.includes(ex.equipment))
+    .filter((ex) => DIFFICULTY_RANK[ex.difficulty] <= DIFFICULTY_RANK[pickCtx.maxDifficulty])
+    .filter((ex) => !isDuplicate(ex, pickCtx))
+    .sort((a, b) => {
+      const d = DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[b.difficulty];
+      if (d !== 0) return d;
+      return a.name.localeCompare(b.name);
+    });
+
+  let position = 0;
+  for (const ex of candidates) {
+    if (out.length >= 4) break;
+    const preset = presets.find((p) => p.role === 'main') ?? presets[0];
+    out.push({
+      name: ex.name,
+      part: ex.part,
+      pattern: ex.pattern,
+      equipment: ex.equipment,
+      role: 'main',
+      sets: preset?.sets ?? ex.sets,
+      reps: preset?.reps ?? ex.reps,
+      restSec: preset?.restSec ?? ex.restSec,
+      position: position++,
+      note: '通用替代动作',
+    });
+  }
+  return out;
 }
 
 interface ResolvedSlot {
@@ -533,6 +693,9 @@ function resolveSlot(slot: TrainingSlot, ctx: PickContext): ResolvedSlot | null 
   const downgradeCandidates = ctx.pool
     .filter((ex) => ex.pattern === slot.pattern && ex.part === slot.part)
     .filter((ex) => DIFFICULTY_RANK[ex.difficulty] <= DIFFICULTY_RANK[ctx.maxDifficulty])
+    // ⚠️ 避让约束在【每一条】候选路径上都要生效 ——
+    //    只在 pickExercise 里过滤的话，回退路径会把被避开的动作又捞回来
+    .filter((ex) => !isExcluded(ex, ctx.constraints))
     .filter((ex) => !partQuotaReached(ex, ctx))
     .filter((ex) => !isDuplicate(ex, ctx))
     .sort((a, b) => {
@@ -554,6 +717,7 @@ function resolveSlot(slot: TrainingSlot, ctx: PickContext): ResolvedSlot | null 
     .filter((ex) => ex.part === slot.part)
     .filter((ex) => ctx.allowed.includes(ex.equipment))
     .filter((ex) => DIFFICULTY_RANK[ex.difficulty] <= DIFFICULTY_RANK[ctx.maxDifficulty])
+    .filter((ex) => !isExcluded(ex, ctx.constraints))
     .filter((ex) => !partQuotaReached(ex, ctx))
     .filter((ex) => !isDuplicate(ex, ctx))
     .sort((a, b) => {
@@ -568,6 +732,7 @@ function resolveSlot(slot: TrainingSlot, ctx: PickContext): ResolvedSlot | null 
   const beginner = ctx.pool
     .filter((ex) => ex.part === slot.part && ex.difficulty === 'beginner')
     .filter((ex) => ctx.allowed.includes(ex.equipment))
+    .filter((ex) => !isExcluded(ex, ctx.constraints))
     .filter((ex) => !partQuotaReached(ex, ctx))
     .filter((ex) => !isDuplicate(ex, ctx))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -589,10 +754,29 @@ export function buildPlan(pool: readonly ExerciseSeed[], ctx: PlanContext): Trai
     return { ...day, dayIndex: index };
   });
 
+  // ⚠️ 每个约束一条提示，附上"一共跳过了几个动作"
+  const constraints = ctx.constraints ?? [];
+  const safetyNotes: SafetyNote[] = constraints.map((c) => {
+    const skippedCount = days.reduce(
+      (n, d) => n + d.skipped.filter((sk) => sk.reason === c.label).length,
+      0,
+    );
+    return {
+      key: c.key,
+      label: c.label,
+      guidance: c.guidance,
+      alternatives: c.alternatives,
+      skippedCount,
+    };
+  });
+
   return {
     splitType: template.key,
     freqPerWeek: template.freqPerWeek,
     days,
+    safetyNotes,
+    // ⚠️ 没有约束时也要给免责声明 —— 任何训练计划都不是医疗建议
+    disclaimer: INJURY_DISCLAIMER,
   };
 }
 

@@ -42,6 +42,24 @@
       "style": {
         "navigationBarTitleText": "添加食物"
       }
+    },
+    {
+      "path": "pages/preferences/preferences",
+      "style": {
+        "navigationBarTitleText": "锻炼偏好"
+      }
+    },
+    {
+      "path": "pages/conditions/conditions",
+      "style": {
+        "navigationBarTitleText": "运动损伤"
+      }
+    },
+    {
+      "path": "pages/conditions/condition-edit",
+      "style": {
+        "navigationBarTitleText": "运动损伤"
+      }
     }
   ],
   "tabBar": {

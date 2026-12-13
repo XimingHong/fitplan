@@ -1,4 +1,10 @@
-import { buildPlan, deriveMaxDifficulty, type PlanContext, type TrainingPlan } from '@fit/shared';
+import {
+  buildPlan,
+  deriveMaxDifficulty,
+  type AvoidConstraint,
+  type PlanContext,
+  type TrainingPlan,
+} from '@fit/shared';
 import type { ExerciseRepo, PlanRepo } from '../repository/exerciseRepo.js';
 import { AppError } from '../lib/errors.js';
 
@@ -13,6 +19,13 @@ import { AppError } from '../lib/errors.js';
 export interface PlanServiceDeps {
   exerciseRepo: ExerciseRepo;
   planRepo: PlanRepo;
+  /**
+   * 取当前用户的运动损伤避让约束
+   *
+   * ⚠️ 用回调注入而不是直接依赖 PreferenceService —— 避免 repository 层的循环依赖，
+   *    也让 planService 在没有偏好模块时仍能工作（返回空约束）。
+   */
+  getConstraints?: (userId: number) => AvoidConstraint[];
 }
 
 export interface GenerateTrainingInput {
@@ -43,11 +56,16 @@ export function createPlanService(deps: PlanServiceDeps) {
     }
 
     const maxDifficulty = deriveMaxDifficulty(input.trainingFreq, input.trainingDays);
+
+    // ⚠️ 运动损伤避让：约束比用户偏好更严 —— 编排器内部会取更严的那个
+    const constraints = deps.getConstraints?.(input.userId) ?? [];
+
     const ctx: PlanContext = {
       trainingFreq: input.trainingFreq,
       equipment: input.equipment,
       focus: input.focus,
       maxDifficulty,
+      ...(constraints.length > 0 ? { constraints } : {}),
     };
 
     const plan = buildPlan(pool, ctx);
@@ -60,7 +78,10 @@ export function createPlanService(deps: PlanServiceDeps) {
       equipment: input.equipment,
       focus: input.focus,
       generatedBy: 'template',
-      notes: `难度上限：${maxDifficulty}`,
+      notes:
+        constraints.length > 0
+          ? `难度上限：${maxDifficulty}；已避开：${constraints.map((c) => c.label).join('、')}`
+          : `难度上限：${maxDifficulty}`,
     });
 
     plan.days.forEach((day, dayIndex) => {
@@ -69,6 +90,9 @@ export function createPlanService(deps: PlanServiceDeps) {
         name: day.name,
         focusParts: JSON.stringify(day.focusParts),
         positionNote: weekdayLabel(dayIndex, input.trainingFreq),
+        skipped: day.skipped,
+        dayNote: day.note ?? null,
+        restReason: day.restReason,
       });
       day.exercises.forEach((ex) => {
         const exerciseId = idByName.get(ex.name);

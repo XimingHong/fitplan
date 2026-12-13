@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { ok, AppError } from '../lib/errors.js';
 import { requireOwnerId } from '../plugins/request-context.js';
+import { INJURY_DISCLAIMER } from '@fit/shared';
+import type { PreferenceService } from '../service/preferenceService.js';
 import type { Repos } from '../db/context.js';
 import type { PlanService } from '../service/planService.js';
 import type { ProfileService } from '../service/profileService.js';
@@ -24,9 +26,11 @@ export async function registerPlanRoutes(
     planService: PlanService;
     repos: Repos;
     profileService: ProfileService;
+    /** 用于按当前损伤实时重算安全提示 */
+    preferenceService?: PreferenceService;
   },
 ): Promise<void> {
-  const { planService, repos, profileService } = deps;
+  const { planService, repos, profileService, preferenceService } = deps;
 
   /** 目标（BMI/BMR/TDEE/热量/宏量） */
   app.get('/api/plan/targets', async (request) => {
@@ -46,6 +50,16 @@ export async function registerPlanRoutes(
       name: day.name,
       focusParts: JSON.parse(day.focus_parts) as string[],
       positionNote: day.position_note,
+      // ⚠️ 因运动损伤被跳过的动作（生成时快照）
+      skipped: parseJsonArray(day.skipped_json) as Array<{
+        name: string;
+        reason: string;
+        role: string;
+      }>,
+      // 这一天的说明（如"因运动损伤调整为通用训练"）
+      dayNote: day.day_note,
+      // 非空 = 休息日及原因
+      restReason: day.rest_reason,
       exercises: repos.plan.listDayExercises(ownerId, day.id).map((e) => ({
         id: e.id,
         exerciseId: e.exercise_id,
@@ -64,6 +78,23 @@ export async function registerPlanRoutes(
       })),
     }));
 
+    // ⚠️ 安全提示按【当前】的损伤实时重算 ——
+    //    用户后来加了伤，提示要立刻跟着变（不用等重新生成计划）
+    const constraints = preferenceService?.getConstraints(ownerId) ?? [];
+    const safetyNotes = constraints.map((c) => {
+      const skippedCount = days.reduce(
+        (n, d) => n + d.skipped.filter((sk) => sk.reason === c.label).length,
+        0,
+      );
+      return {
+        key: c.key,
+        label: c.label,
+        guidance: c.guidance,
+        alternatives: c.alternatives,
+        skippedCount,
+      };
+    });
+
     return ok({
       id: plan.id,
       name: plan.name,
@@ -73,6 +104,8 @@ export async function registerPlanRoutes(
       focus: plan.focus,
       notes: plan.notes,
       days,
+      safetyNotes,
+      disclaimer: INJURY_DISCLAIMER,
     });
   });
 
@@ -149,4 +182,15 @@ export async function registerPlanRoutes(
       })),
     });
   });
+}
+
+/** 解析 JSON 数组字段（脏数据时返回空数组） */
+function parseJsonArray(raw: string | null): unknown[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }

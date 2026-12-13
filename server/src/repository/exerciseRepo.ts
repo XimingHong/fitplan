@@ -49,6 +49,12 @@ export interface DayRow {
   name: string;
   focus_parts: string;
   position_note: string | null;
+  /** 因运动损伤被跳过的动作（生成时快照，JSON 文本） */
+  skipped_json: string;
+  /** 这一天的说明（如"因运动损伤调整为通用训练"） */
+  day_note: string | null;
+  /** 非空 = 休息日及原因 */
+  rest_reason: string | null;
   created_at: string;
 }
 
@@ -214,13 +220,29 @@ export function createPlanRepo(db: Db) {
   // eslint-disable-next-line fitplan/require-user-id-first-param -- 子表写入：归属由父行 training_plan 决定
   const createDay = (
     planId: number,
-    input: { dayIndex: number; name: string; focusParts: string; positionNote: string | null },
+    input: {
+      dayIndex: number;
+      name: string;
+      focusParts: string;
+      positionNote: string | null;
+      /** 因运动损伤被跳过的动作（生成时快照） */
+      skipped?: Array<{ name: string; reason: string; role: string }>;
+      /** 这一天的说明 */
+      dayNote?: string | null;
+      /** 休息日原因 */
+      restReason?: string | null;
+    },
   ): number => {
     const info = db
       .prepare(
-        `INSERT INTO training_day (plan_id, day_index, name, focus_parts, position_note, created_at)
-         VALUES (@plan_id, @day_index, @name, @focus_parts, @position_note,
-                 datetime('now','localtime'))`,
+        `INSERT INTO training_day (
+           plan_id, day_index, name, focus_parts, position_note,
+           skipped_json, day_note, rest_reason, created_at
+         ) VALUES (
+           @plan_id, @day_index, @name, @focus_parts, @position_note,
+           @skipped_json, @day_note, @rest_reason,
+           datetime('now','localtime')
+         )`,
       )
       .run({
         plan_id: planId,
@@ -228,6 +250,9 @@ export function createPlanRepo(db: Db) {
         name: input.name,
         focus_parts: input.focusParts,
         position_note: input.positionNote,
+        skipped_json: JSON.stringify(input.skipped ?? []),
+        day_note: input.dayNote ?? null,
+        rest_reason: input.restReason ?? null,
       });
     return Number(info.lastInsertRowid);
   };

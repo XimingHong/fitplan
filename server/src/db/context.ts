@@ -9,6 +9,7 @@ import {
   type ExerciseRepo,
   type PlanRepo,
 } from '../repository/exerciseRepo.js';
+import { createPreferenceRepo, type PreferenceRepo } from '../repository/preferenceRepo.js';
 
 /**
  * 仓储上下文：把 db 传给各个 repository
@@ -23,6 +24,7 @@ export interface Repos {
   weight: WeightRepo;
   exercise: ExerciseRepo;
   plan: PlanRepo;
+  preference: PreferenceRepo;
 }
 
 export function createRepos(db: Db): Repos {
@@ -33,5 +35,6 @@ export function createRepos(db: Db): Repos {
     weight: createWeightRepo(db),
     exercise: createExerciseRepo(db),
     plan: createPlanRepo(db),
+    preference: createPreferenceRepo(db),
   };
 }

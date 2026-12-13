@@ -14,7 +14,9 @@ import { registerHealthRoutes } from './health.js';
 import { registerAdviceRoutes } from './advice.js';
 import { registerWorkoutRoutes } from './workouts.js';
 import { registerAuthRoutes } from './auth.js';
+import { registerPreferenceRoutes } from './preferences.js';
 import { createWorkoutService } from '../service/workoutService.js';
+import { createPreferenceService } from '../service/preferenceService.js';
 import { createLlmProvider } from '../providers/llm.js';
 import { createAdviceService } from '../service/adviceService.js';
 import { createAdviceRepo } from '../repository/adviceRepo.js';
@@ -41,8 +43,13 @@ export async function routes(app: FastifyInstance): Promise<void> {
     recompute: (userId: number) => profileService.recompute(userId),
   });
 
+  // ⚠️ 必须在 planService 之前 —— 后者要通过闭包读用户的避让约束
+  const preferenceService = createPreferenceService({ repo: repos.preference });
+
   const planService = createPlanService({
     exerciseRepo: repos.exercise,
+    // ⚠️ 运动损伤避让：生成计划时读当前用户的约束
+    getConstraints: (userId: number) => preferenceService.getConstraints(userId),
     planRepo: repos.plan,
   });
 
@@ -80,12 +87,12 @@ export async function routes(app: FastifyInstance): Promise<void> {
   });
 
   await registerAuthRoutes(app, { authService: app.getDecorator('authService') });
+  await registerPreferenceRoutes(app, { preferenceService });
   await registerProfileRoutes(app, { profileService, weightService });
   await registerAdviceRoutes(app, { adviceService });
-  await registerPlanRoutes(app, { planService, repos, profileService });
+  await registerPlanRoutes(app, { planService, repos, profileService, preferenceService });
   await registerFoodRoutes(app, { repos });
   await registerMealRoutes(app, { repos });
-  // authService / authMode 已在 app.ts 里 decorate（request-context 的 hook 需要）
   const workoutService = createWorkoutService({
     db: app.getDecorator('db'),
     planRepo: repos.plan,

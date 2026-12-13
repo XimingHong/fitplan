@@ -197,6 +197,52 @@
       <button class="btn-ghost record-btn" @tap="openRecordWeight">记录体重</button>
     </view>
 
+    <!-- ===== 训练偏好 / 运动损伤 入口 ===== -->
+    <view class="card entries-card">
+      <text class="section-title">训练设置</text>
+
+      <!-- 两个入口 -->
+      <view class="entry-row" @tap="openPreferences">
+        <view class="entry-main">
+          <text class="entry-name">锻炼偏好</text>
+          <text class="entry-desc">喜欢练什么、每次练多久、什么强度</text>
+        </view>
+        <text class="entry-arrow">›</text>
+      </view>
+
+      <view class="entry-row" @tap="openConditions">
+        <view class="entry-main">
+          <text class="entry-name">运动损伤</text>
+          <text class="entry-desc">记录需要注意的部位，训练计划会自动避开</text>
+        </view>
+        <text class="entry-arrow">›</text>
+      </view>
+
+      <!-- 免责声明说明区（后端返回的原文，原样展示） -->
+      <view v-if="conditionsDisclaimer" class="disclaimer-box">
+        <text class="disclaimer-title">⚠️ 免责声明</text>
+        <text class="disclaimer-text">{{ conditionsDisclaimer }}</text>
+        <view class="disclaimer-more" @tap="openDisclaimer">
+          <text class="disclaimer-more-text">查看完整说明</text>
+        </view>
+      </view>
+
+      <!-- 隐私说明（后端返回的原文，原样展示） -->
+      <view v-if="conditionsPrivacyNote" class="privacy-box">
+        <text class="privacy-title">ℹ️ 隐私说明</text>
+        <text class="privacy-text">{{ conditionsPrivacyNote }}</text>
+      </view>
+    </view>
+
+    <!-- 免责声明弹窗 -->
+    <DisclaimerModal
+      :visible="disclaimerVisible"
+      title="运动损伤免责声明"
+      :content="conditionsDisclaimer"
+      @confirm="closeDisclaimer"
+      @cancel="closeDisclaimer"
+    />
+
     <!-- ===== 配置自检 ===== -->
     <view class="card health-card">
       <view class="row-between">
@@ -225,6 +271,7 @@ import type { ActivityLevel, Equipment, Focus, Goal, Sex } from '@fit/shared';
 import { useProfileStore } from '@/stores/profile';
 import { today } from '@/utils/date';
 import WeightChart from '@/components/WeightChart.vue';
+import DisclaimerModal from '@/components/DisclaimerModal.vue';
 
 /**
  * 我的页
@@ -324,6 +371,15 @@ const weightPoints = ref<WeightPoint[]>([]);
 
 /** 健康检查 */
 const health = ref<HealthInfo | null>(null);
+
+/** 运动损伤免责声明（后端返回的原文，原样展示） */
+const conditionsDisclaimer = ref('');
+
+/** 运动损伤隐私说明（后端返回的原文，原样展示） */
+const conditionsPrivacyNote = ref('');
+
+/** 免责声明弹窗是否显示 */
+const disclaimerVisible = ref(false);
 
 /** 保存中 */
 const saving = ref(false);
@@ -517,12 +573,29 @@ async function loadHealth(): Promise<void> {
   }
 }
 
+/**
+ * 加载运动损伤的免责声明 + 隐私说明
+ *
+ * ⚠️ 两段文案都是后端返回的**原文** —— 前端只负责展示，不改写、不摘要。
+ */
+async function loadConditionsInfo(): Promise<void> {
+  try {
+    const res = await api.conditions.list();
+    conditionsDisclaimer.value = res.disclaimer;
+    conditionsPrivacyNote.value = res.privacyNote;
+  } catch {
+    conditionsDisclaimer.value = '';
+    conditionsPrivacyNote.value = '';
+  }
+}
+
 /** tabBar 页面：每次显示都刷新 */
 onShow(() => {
   loadFocusPref();
   void loadProfile();
   void loadWeights();
   void loadHealth();
+  void loadConditionsInfo();
 });
 
 // ===== 交互 =====
@@ -640,6 +713,28 @@ async function recordWeight(weightKg: number): Promise<void> {
   } catch {
     // api 层已弹 toast
   }
+}
+
+// ===== 训练设置入口 =====
+
+/** 去锻炼偏好页 */
+function openPreferences(): void {
+  void uni.navigateTo({ url: '/pages/preferences/preferences' });
+}
+
+/** 去运动损伤页 */
+function openConditions(): void {
+  void uni.navigateTo({ url: '/pages/conditions/conditions' });
+}
+
+/** 打开免责声明弹窗 */
+function openDisclaimer(): void {
+  disclaimerVisible.value = true;
+}
+
+/** 关闭免责声明弹窗 */
+function closeDisclaimer(): void {
+  disclaimerVisible.value = false;
 }
 </script>
 
@@ -885,6 +980,106 @@ async function recordWeight(weightKg: number): Promise<void> {
 .record-btn {
   width: 100%;
   margin-top: 0;
+}
+
+/* ===== 训练设置入口 ===== */
+.entries-card {
+  display: flex;
+  flex-direction: column;
+  gap: $sp-2;
+}
+
+.entry-row {
+  display: flex;
+  align-items: center;
+  gap: $sp-3;
+  padding: $sp-3 0;
+  border-top: 1px solid $border;
+}
+
+.entry-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.entry-name {
+  font-size: $fs-md;
+  color: $text;
+  font-weight: 500;
+}
+
+.entry-desc {
+  font-size: $fs-xs;
+  color: $text-sub;
+}
+
+.entry-arrow {
+  font-size: $fs-xl;
+  color: $text-sub;
+}
+
+/* ===== 免责声明说明区 ===== */
+.disclaimer-box {
+  display: flex;
+  flex-direction: column;
+  gap: $sp-2;
+  margin-top: $sp-2;
+  padding: $sp-3;
+  border-radius: $r-sm;
+  background: rgba(245, 165, 36, 0.08);
+}
+
+.disclaimer-title {
+  font-size: $fs-md;
+  font-weight: 600;
+  color: $text;
+}
+
+/* ⚠️ 免责声明原文 —— 原样展示，不改写 */
+.disclaimer-text {
+  font-size: $fs-xs;
+  color: $text-sub;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.disclaimer-more {
+  align-self: flex-start;
+  padding: $sp-1 $sp-2;
+}
+
+.disclaimer-more-text {
+  font-size: $fs-xs;
+  color: $brand;
+}
+
+/* ===== 隐私说明 ===== */
+.privacy-box {
+  display: flex;
+  flex-direction: column;
+  gap: $sp-2;
+  margin-top: $sp-2;
+  padding: $sp-3;
+  border-radius: $r-sm;
+  background: rgba(59, 130, 246, 0.06);
+}
+
+.privacy-title {
+  font-size: $fs-md;
+  font-weight: 600;
+  color: $text;
+}
+
+.privacy-text {
+  font-size: $fs-xs;
+  color: $text-sub;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* ===== 配置自检 ===== */

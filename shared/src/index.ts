@@ -78,6 +78,8 @@ export {
 } from './calc/compute.js';
 
 // ===== 训练计划 =====
+export type { SkippedExercise, SafetyNote } from './calc/training.js';
+
 export {
   buildPlan,
   buildDay,
@@ -140,3 +142,42 @@ export {
   type MatchTier,
   type SearchResult,
 } from './matching/food-match.js';
+
+// ===== 运动损伤避让（隐私敏感 —— 产出绝不进 LLM）=====
+export {
+  CONDITION_RULES,
+  SEVERITY_EFFECT,
+  SEVERITY_LABEL,
+  INJURY_DISCLAIMER,
+  buildConstraints,
+  isExcluded,
+  findViolatingConstraint,
+  difficultyLimit,
+  guessConditionKey,
+  type ConditionKey,
+  type ConditionSeverity,
+  type ConditionRule,
+  type SeverityEffect,
+  type UserConditionInput,
+  type AvoidConstraint,
+} from './calc/conditions.js';
+
+// ===== 锻炼偏好 =====
+export {
+  DEFAULT_PREFERENCE,
+  INTENSITY_TO_DIFFICULTY,
+  INTENSITY_LABEL,
+  TIME_LABEL,
+  PREF_TYPE_LABEL,
+  PREF_TYPE_PARTS,
+  PREF_TYPE_FOCUS,
+  PREFERENCE_PRIVACY_NOTE,
+  difficultyFromPreference,
+  setsFromSessionMinutes,
+  partsToReduce,
+  partsToFavor,
+  type PrefType,
+  type IntensityPref,
+  type TimePref,
+  type ExercisePreference,
+} from './calc/preferences.js';

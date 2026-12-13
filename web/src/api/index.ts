@@ -77,6 +77,38 @@ export interface PlannedDay {
   focusParts: string[];
   positionNote: string | null;
   exercises: PlannedExercise[];
+  /** 因运动损伤被跳过的动作（生成时快照） */
+  skipped: Array<{ name: string; reason: string; role: string }>;
+  /** 这一天的说明（如"因运动损伤调整为通用训练"） */
+  dayNote: string | null;
+  /** 非空 = 休息日及原因 */
+  restReason: string | null;
+}
+
+export interface PlannedExercise {
+  id: number;
+  exerciseId: number;
+  name: string;
+  part: string;
+  pattern: string;
+  equipment: string;
+  difficulty: string;
+  position: number;
+  sets: number;
+  reps: string;
+  restSec: number;
+  weightKg: number | null;
+  keyPoints: string | null;
+  isCustom: boolean;
+}
+
+/** 针对某条运动损伤的训练提示 */
+export interface SafetyNote {
+  key: string;
+  label: string;
+  guidance: string;
+  alternatives: string[];
+  skippedCount: number;
 }
 
 export interface TrainingPlanView {
@@ -88,6 +120,10 @@ export interface TrainingPlanView {
   focus: Focus;
   notes: string | null;
   days: PlannedDay[];
+  /** 按当前损伤实时重算的安全提示 */
+  safetyNotes: SafetyNote[];
+  /** 免责声明 */
+  disclaimer: string;
 }
 
 /** 食物 */
@@ -176,6 +212,62 @@ export interface AdviceResult {
   source: 'llm' | 'local_rule' | 'cached';
   gaps: { kcal: number; proteinG: number; carbsG: number; fatG: number };
   remainingProteinGapG?: number;
+}
+
+/** 锻炼偏好 */
+export type PrefType = 'strength' | 'cardio' | 'mobility' | 'core' | 'hiit' | 'stretching';
+export type IntensityPref = 'light' | 'moderate' | 'challenging';
+export type TimePref = 'any' | 'morning' | 'evening';
+
+export interface ExercisePreference {
+  preferredTypes: PrefType[];
+  avoidTypes: PrefType[];
+  sessionMinutes: number;
+  intensity: IntensityPref;
+  preferredTime: TimePref;
+  cardioMinutes: number;
+  notes?: string | null;
+}
+
+/** 运动损伤（敏感个人信息 —— 只存本地，不进 LLM）*/
+export type ConditionKey =
+  | 'knee'
+  | 'ankle'
+  | 'hip'
+  | 'lower_back'
+  | 'neck'
+  | 'shoulder'
+  | 'elbow'
+  | 'wrist'
+  | 'core'
+  | 'cardio'
+  | 'recovery'
+  | 'custom';
+
+export type ConditionSeverity = 'mild' | 'moderate' | 'severe';
+
+export interface ConditionView {
+  id: number;
+  key: ConditionKey;
+  label: string;
+  bodyPart: string;
+  severity: ConditionSeverity;
+  severityLabel: string;
+  description: string | null;
+  guidance: string;
+  alternatives: string[];
+  avoidParts: string[];
+  avoidPatterns: string[];
+  createdAt: string;
+}
+
+export interface ConditionOption {
+  key: ConditionKey;
+  label: string;
+  bodyPart: string;
+  loadSummary: string;
+  alternatives: string[];
+  severityOptions: Array<{ value: ConditionSeverity; label: string }>;
 }
 
 /** 体重 */
@@ -285,4 +377,42 @@ export const api = {
   },
 
   health: () => http.get<HealthInfo>('/api/health'),
+
+  /** 锻炼偏好 */
+  preferences: {
+    get: () =>
+      http.get<{ preference: ExercisePreference; privacyNote: string }>(
+        '/api/preferences/exercise',
+      ),
+    save: (body: ExercisePreference) =>
+      http.put<{ preference: ExercisePreference }>('/api/preferences/exercise', body),
+  },
+
+  /** 运动损伤 */
+  conditions: {
+    list: () =>
+      http.get<{ conditions: ConditionView[]; disclaimer: string; privacyNote: string }>(
+        '/api/conditions',
+      ),
+    options: () => http.get<{ options: ConditionOption[] }>('/api/conditions/options'),
+    add: (body: {
+      conditionKey?: ConditionKey | null;
+      description?: string | null;
+      bodyPart?: string | null;
+      severity: ConditionSeverity;
+      avoidParts: string[];
+      avoidPatterns: string[];
+    }) => http.post<ConditionView>('/api/conditions', body),
+    update: (
+      id: number,
+      body: {
+        severity?: ConditionSeverity;
+        description?: string | null;
+        avoidParts?: string[];
+        avoidPatterns?: string[];
+      },
+    ) => http.patch<ConditionView>(`/api/conditions/${id}`, body),
+    remove: (id: number) => http.delete<{ removed: boolean }>(`/api/conditions/${id}`),
+    clearAll: () => http.delete<{ deleted: number }>('/api/conditions'),
+  },
 };

@@ -30,9 +30,31 @@
         </text>
       </view>
 
+      <!-- ⚠️ 运动损伤的安全提示（放在训练日列表之前 —— 用户要先看到"为什么不一样了"） -->
+      <view v-if="plan && plan.safetyNotes && plan.safetyNotes.length > 0" class="safety-box">
+        <view v-for="note in plan.safetyNotes" :key="note.key" class="safety-note">
+          <view class="safety-head">
+            <text class="safety-title">已为你的{{ note.label }}调整计划</text>
+            <text v-if="note.skippedCount > 0" class="safety-count">
+              避开 {{ note.skippedCount }} 个动作
+            </text>
+          </view>
+          <text class="safety-guidance">{{ note.guidance }}</text>
+          <view v-if="note.alternatives.length > 0" class="safety-alts">
+            <text class="safety-alts-label">可以换成：</text>
+            <text v-for="alt in note.alternatives" :key="alt" class="safety-alt">{{ alt }}</text>
+          </view>
+        </view>
+      </view>
+
       <!-- 训练日列表 -->
       <view v-if="plan && plan.days.length > 0" class="day-list">
         <PlanDayCard v-for="day in plan.days" :key="day.dayIndex" :day="day" />
+      </view>
+
+      <!-- 免责声明（始终展示） -->
+      <view v-if="plan && plan.disclaimer" class="disclaimer-box">
+        <text class="disclaimer-text">{{ plan.disclaimer }}</text>
       </view>
 
       <!-- 空状态 -->
@@ -709,5 +731,71 @@ async function generate(trainingFreq: number, equipment: Equipment, focus: Focus
   font-size: $fs-sm;
   font-weight: 600;
   color: $text;
+}
+
+/* ===== 运动损伤安全提示 ===== */
+.safety-box {
+  margin-top: $sp-3;
+}
+.safety-note {
+  background: rgba(245, 165, 36, 0.08);
+  border-left: 4rpx solid $warning;
+  border-radius: $r-sm;
+  padding: $sp-3;
+  margin-bottom: $sp-2;
+}
+.safety-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: $sp-2;
+}
+.safety-title {
+  font-size: $fs-sm;
+  font-weight: 600;
+  color: $text;
+}
+.safety-count {
+  font-size: $fs-xs;
+  color: $warning;
+}
+.safety-guidance {
+  display: block;
+  font-size: $fs-sm;
+  color: $text-sub;
+  line-height: 1.6;
+}
+.safety-alts {
+  margin-top: $sp-2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.safety-alts-label {
+  font-size: $fs-xs;
+  color: $text-sub;
+  margin-right: $sp-2;
+}
+.safety-alt {
+  font-size: $fs-xs;
+  color: $info;
+  background: rgba(59, 130, 246, 0.1);
+  border-radius: $r-sm;
+  padding: 2rpx 10rpx;
+  margin: 0 $sp-1 $sp-1 0;
+}
+
+/* ===== 免责声明 ===== */
+.disclaimer-box {
+  margin-top: $sp-4;
+  padding: $sp-3;
+  background: rgba(107, 114, 128, 0.06);
+  border-radius: $r-sm;
+}
+.disclaimer-text {
+  display: block;
+  font-size: $fs-xs;
+  color: $text-sub;
+  line-height: 1.7;
 }
 </style>

@@ -95,6 +95,7 @@ interface CondBody {
   id: number;
   key: string;
   label: string;
+  bodyPart: string;
   severity: string;
   description: string | null;
   guidance: string;
@@ -143,6 +144,22 @@ describe('运动损伤 CRUD', () => {
     expect(r.status).toBe(200);
     expect(r.body.data.disclaimer).toContain('不构成医疗建议');
     expect(r.body.data.privacyNote).toContain('不会上传到任何第三方服务');
+  });
+
+  it('⚠️ 改类型要真的生效（之前 update 不接受 conditionKey → 静默不生效）', async () => {
+    const created = await call<{ data: CondBody }>('POST', '/api/conditions', {
+      conditionKey: 'wrist',
+      severity: 'mild',
+    });
+    expect(created.body.data.key).toBe('wrist');
+
+    const upd = await call<{ data: CondBody }>('PATCH', `/api/conditions/${created.body.data.id}`, {
+      conditionKey: 'ankle',
+    });
+    expect(upd.status).toBe(200);
+    expect(upd.body.data.key).toBe('ankle');
+    // 部位也跟着变（body_part 由规则表推导）
+    expect(upd.body.data.bodyPart).toBe('脚踝');
   });
 
   it('能改严重程度、能删除', async () => {

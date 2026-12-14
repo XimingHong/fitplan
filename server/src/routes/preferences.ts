@@ -160,6 +160,8 @@ export async function registerPreferenceRoutes(
     const params = z.object({ id: z.coerce.number().int().positive() }).parse(request.params);
     const body = z
       .object({
+        // ⚠️ 类型可改 —— 前端允许重新选择，改了就得真的生效
+        conditionKey: z.enum(CONDITION_KEYS).optional(),
         severity: z.enum(SEVERITIES).optional(),
         description: z.string().max(300).nullish(),
         avoidParts: z.array(z.enum(PART_KEYS)).max(10).optional(),
@@ -169,6 +171,7 @@ export async function registerPreferenceRoutes(
 
     return ok(
       preferenceService.updateCondition(ownerId, params.id, {
+        ...(body.conditionKey !== undefined ? { conditionKey: body.conditionKey } : {}),
         ...(body.severity !== undefined ? { severity: body.severity } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
         ...(body.avoidParts !== undefined ? { avoidParts: body.avoidParts } : {}),

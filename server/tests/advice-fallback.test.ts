@@ -167,6 +167,42 @@ describe('建议服务的 LLM 降级', () => {
     expect(r.suggestions[0]?.kcalImpact).not.toBe(8888);
   });
 
+  it('⚠️ 蛋白建议的克数与候选表一致（两边算得不一样会让 LLM 分支丢弃正确建议）', () => {
+    const svc = makeService(() => Promise.reject(new Error('boom')));
+    const local = svc.localAdvice(facts);
+    const first = local.suggestions.find((s) => s.foodName === '鸡胸脯肉');
+    expect(first).toBeDefined();
+    if (!first) return;
+    // 候选表里 suggestedGrams = 120 → 规则分支必须用同一个值（对齐到 5 的倍数）
+    const candidate = facts.candidates.find((c) => c.name === '鸡胸脯肉');
+    expect(first.grams).toBe(Math.round((candidate?.suggestedGrams ?? 0) / 5) * 5);
+  });
+
+  it('⚠️ 缺口补不齐时必须说出剩余缺口（不能静默截断）', () => {
+    // 缺口 200g，但候选池只能提供很少的蛋白
+    const hugeGap: AdviceFacts = {
+      ...facts,
+      intake: { kcal: 2000, proteinG: 0, carbsG: 220, fatG: 55 },
+      gaps: { kcal: 0, proteinG: -200, carbsG: 0, fatG: 0 },
+      candidates: [
+        {
+          foodId: 1,
+          name: '低蛋白食物',
+          suggestedGrams: 100,
+          kcalImpact: 100,
+          proteinImpact: 3, // 蛋白密度 0.03 < 0.08 → 会被过滤掉
+          carbsImpact: 10,
+          fatImpact: 1,
+        },
+      ],
+    };
+    const svc = makeService(() => Promise.reject(new Error('boom')));
+    const local = svc.localAdvice(hugeGap);
+    const text = local.suggestions.map((s) => s.content).join(' | ');
+    // 必须提到"还差"
+    expect(text).toContain('还差');
+  });
+
   it('规则分支的建议数字与目标缺口一致（不编造）', async () => {
     const svc = makeService(() => Promise.reject(new Error('boom')));
     const r = await svc.getToday(1);

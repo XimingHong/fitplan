@@ -139,13 +139,22 @@ export function createPreferenceService(deps: PreferenceServiceDeps) {
     userId: number,
     id: number,
     input: {
+      conditionKey?: ConditionKey | undefined;
+      bodyPart?: string | undefined;
       severity?: ConditionSeverity | undefined;
       description?: string | null | undefined;
       avoidParts?: Part[] | undefined;
       avoidPatterns?: Pattern[] | undefined;
     },
   ): ConditionView => {
-    const ok = repo.updateCondition(userId, id, input);
+    // ⚠️ 改类型时 body_part 要跟着变（它是由规则表推导的展示字段）
+    const bodyPart =
+      input.bodyPart ??
+      (input.conditionKey
+        ? (CONDITION_RULES[input.conditionKey] ?? CONDITION_RULES.custom).bodyPart
+        : undefined);
+
+    const ok = repo.updateCondition(userId, id, { ...input, bodyPart });
     if (!ok) throw AppError.notFound('损伤记录不存在');
     return listConditions(userId).find((c) => c.id === id) as ConditionView;
   };

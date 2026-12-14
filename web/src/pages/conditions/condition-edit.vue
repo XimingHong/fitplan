@@ -373,6 +373,8 @@ async function save(): Promise<void> {
       });
     } else {
       await api.conditions.update(editId.value, {
+        // ⚠️ 类型也要传 —— 用户在编辑时可能改了类型，后端要真的生效
+        conditionKey: selectedKey.value,
         severity: severity.value,
         description: desc.length > 0 ? desc : null,
         avoidParts: [...avoidParts.value],

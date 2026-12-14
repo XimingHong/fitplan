@@ -372,6 +372,12 @@ export function createAdviceService(deps: AdviceServiceDeps) {
         .sort((a, b) => b.proteinImpact / b.kcalImpact - a.proteinImpact / a.kcalImpact)
         .slice(0, 3);
 
+      // ⚠️ 克数直接用【候选表的 suggestedGrams】——
+      //    它在 buildCandidates 里已经按缺口缩放过了
+      //    （min(40/蛋白密度, 缺口×0.6/蛋白密度)），不要在这里再算一遍。
+      //    ⚠️ 而且必须和候选表一致 —— LLM 分支的校验是
+      //    「(foodName, grams) 必须命中候选表」，两边算得不一样的话
+      //    LLM 给的正确建议会被判为"未命中"而丢弃。
       let remaining = gapProtein;
       for (const c of proteinCandidates) {
         if (remaining < 5) break;
@@ -387,6 +393,22 @@ export function createAdviceService(deps: AdviceServiceDeps) {
           proteinImpact: protein,
         });
         remaining -= protein;
+      }
+
+      // ⚠️ 缺口收敛检查 —— 补不齐就把剩余缺口【说出来】
+      //    旧实现算完 remaining 就扔了，用户拿到"补了 40g"的建议，
+      //    不知道自己其实还差 56g。
+      if (remaining > 5 && suggestions.length < 4) {
+        suggestions.push({
+          type: 'add',
+          content:
+            `按现有食物库大概只能补到这里，还差 ${Math.round(remaining)}g 蛋白 —— ` +
+            `加一份高蛋白加餐（2 个鸡蛋 / 1 杯无糖酸奶 / 1 勺蛋白粉）`,
+          foodName: '高蛋白加餐',
+          grams: 0,
+          kcalImpact: 0,
+          proteinImpact: 0,
+        });
       }
     }
 

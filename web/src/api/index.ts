@@ -409,6 +409,7 @@ export const api = {
     update: (
       id: number,
       body: {
+        conditionKey?: ConditionKey;
         severity?: ConditionSeverity;
         description?: string | null;
         avoidParts?: string[];

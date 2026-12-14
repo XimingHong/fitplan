@@ -166,6 +166,8 @@ export function createPreferenceRepo(db: Db) {
     userId: number,
     id: number,
     input: {
+      conditionKey?: ConditionKey | undefined;
+      bodyPart?: string | undefined;
       severity?: ConditionSeverity | undefined;
       description?: string | null | undefined;
       avoidParts?: Part[] | undefined;
@@ -177,6 +179,8 @@ export function createPreferenceRepo(db: Db) {
 
     db.prepare(
       `UPDATE user_condition SET
+         condition_key  = @condition_key,
+         body_part      = @body_part,
          severity       = @severity,
          description    = @description,
          avoid_parts    = @avoid_parts,
@@ -186,6 +190,10 @@ export function createPreferenceRepo(db: Db) {
     ).run({
       id,
       user_id: userId,
+      // ⚠️ 类型可以改 —— 前端允许重新选择，改了就得真的生效
+      //    （之前 update 不接受 conditionKey，用户改了类型却静默不生效）
+      condition_key: input.conditionKey ?? before.condition_key,
+      body_part: input.bodyPart ?? before.body_part,
       severity: input.severity ?? before.severity,
       description: input.description === undefined ? before.description : input.description,
       avoid_parts: JSON.stringify(input.avoidParts ?? parseJsonArray(before.avoid_parts)),

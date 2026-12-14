@@ -51,6 +51,8 @@ export async function routes(app: FastifyInstance): Promise<void> {
     exerciseRepo: repos.exercise,
     // ⚠️ 运动损伤避让：生成计划时读当前用户的约束
     getConstraints: (userId: number) => preferenceService.getConstraints(userId),
+    // 生成时记下损伤快照（用于判断计划是否过期）
+    getLatestConditionAt: (userId: number) => preferenceService.latestConditionAt(userId),
     planRepo: repos.plan,
   });
 

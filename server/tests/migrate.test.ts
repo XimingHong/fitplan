@@ -60,9 +60,9 @@ describe('schema 迁移', () => {
     db.exec('ALTER TABLE training_day DROP COLUMN rest_reason');
 
     const cols = () =>
-      (
-        db.prepare('PRAGMA table_info(training_day)').all() as Array<{ name: string }>
-      ).map((c) => c.name);
+      (db.prepare('PRAGMA table_info(training_day)').all() as Array<{ name: string }>).map(
+        (c) => c.name,
+      );
 
     expect(cols()).not.toContain('skipped_json');
 
@@ -112,9 +112,9 @@ describe('schema 迁移', () => {
 
   it('新表能建出来（user_exercise_pref / user_condition）', () => {
     const names = (
-      db
-        .prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`)
-        .all() as Array<{ name: string }>
+      db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as Array<{
+        name: string;
+      }>
     ).map((t) => t.name);
     expect(names).toContain('user_exercise_pref');
     expect(names).toContain('user_condition');

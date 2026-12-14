@@ -23,6 +23,13 @@ export interface PlanServiceDeps {
   /** 用于把"落库整段"包进事务 */
   db: Db;
   /**
+   * 取当前最新的损伤记录时间戳（生成计划时记进快照，用于判断计划是否过期）
+   *
+   * ⚠️ 不用"创建时间先后"比 —— 秒级时间戳分不清同一秒内的两个事件，
+   *    那样会出现"明明刚按新损伤生成的计划却被标记为过期"。
+   */
+  getLatestConditionAt?: (userId: number) => string | null;
+  /**
    * 取当前用户的运动损伤避让约束
    *
    * ⚠️ 用回调注入而不是直接依赖 PreferenceService —— 避免 repository 层的循环依赖，
@@ -84,6 +91,7 @@ export function createPlanService(deps: PlanServiceDeps) {
         equipment: input.equipment,
         focus: input.focus,
         generatedBy: 'template',
+        conditionsSnapshot: deps.getLatestConditionAt?.(input.userId) ?? null,
         notes:
           constraints.length > 0
             ? `难度上限：${maxDifficulty}；已避开：${constraints.map((c) => c.label).join('、')}`

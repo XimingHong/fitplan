@@ -63,6 +63,11 @@ const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
     column: 'rest_reason',
     ddl: 'ALTER TABLE training_day ADD COLUMN rest_reason TEXT',
   },
+  {
+    table: 'training_plan',
+    column: 'conditions_snapshot',
+    ddl: 'ALTER TABLE training_plan ADD COLUMN conditions_snapshot TEXT',
+  },
 ];
 
 /** 表里是否已有某列 */

@@ -38,6 +38,8 @@ export interface PlanRow {
   is_active: number;
   generated_by: string;
   notes: string | null;
+  /** 生成计划时最新的损伤记录时间戳（快照） */
+  conditions_snapshot: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -172,6 +174,8 @@ export function createPlanRepo(db: Db) {
       focus: string;
       generatedBy: string;
       notes: string | null;
+      /** 生成计划时最新的损伤记录时间戳（快照，用于判断计划是否过期） */
+      conditionsSnapshot?: string | null;
     },
   ): number => {
     // 同一用户只保留一个 active 计划
@@ -183,10 +187,11 @@ export function createPlanRepo(db: Db) {
       .prepare(
         `INSERT INTO training_plan (
            user_id, name, split_type, freq_per_week, equipment, focus,
-           is_active, generated_by, notes, created_at, updated_at
+           is_active, generated_by, notes, conditions_snapshot, created_at, updated_at
          ) VALUES (
            @user_id, @name, @split_type, @freq_per_week, @equipment, @focus,
-           1, @generated_by, @notes, datetime('now','localtime'), datetime('now','localtime')
+           1, @generated_by, @notes, @conditions_snapshot,
+           datetime('now','localtime'), datetime('now','localtime')
          )`,
       )
       .run({
@@ -198,6 +203,7 @@ export function createPlanRepo(db: Db) {
         focus: input.focus,
         generated_by: input.generatedBy,
         notes: input.notes,
+        conditions_snapshot: input.conditionsSnapshot ?? null,
       });
     return Number(info.lastInsertRowid);
   };

@@ -245,6 +245,10 @@ CREATE TABLE IF NOT EXISTS training_plan (
   is_active     INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0,1)),
   generated_by  TEXT    NOT NULL DEFAULT 'template' CHECK (generated_by IN ('template','llm','manual')),
   notes         TEXT,
+  -- 生成计划时【当时的损伤记录时间戳】快照
+  -- ⚠️ 用来判断计划是否过期（用户后来又加了损伤）。
+  --    不能用"创建时间先后"比 —— 秒级时间戳分不清同一秒内的两个事件。
+  conditions_snapshot TEXT,
   created_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
 );

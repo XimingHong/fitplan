@@ -122,6 +122,9 @@ export interface TrainingPlanView {
   days: PlannedDay[];
   /** 按当前损伤实时重算的安全提示 */
   safetyNotes: SafetyNote[];
+  /** true = 计划生成于用户添加损伤之前，建议重新生成 */
+  stale: boolean;
+  staleMessage: string | null;
   /** 免责声明 */
   disclaimer: string;
 }

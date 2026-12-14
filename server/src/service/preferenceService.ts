@@ -179,6 +179,23 @@ export function createPreferenceService(deps: PreferenceServiceDeps) {
   /** 是否有任何损伤（前端用来决定要不要显示安全提示） */
   const hasConditions = (userId: number): boolean => repo.listConditions(userId).length > 0;
 
+  /**
+   * 最近一条损伤记录的时间
+   *
+   * ⚠️ 用途：判断【现有训练计划是不是在用户添加损伤之前生成的】——
+   *    那样的话计划里还留着不安全的动作，光提示"避开 N 个动作"是不够的，
+   *    得告诉用户"建议重新生成"。
+   */
+  const latestConditionAt = (userId: number): string | null => {
+    const rows = repo.listConditions(userId);
+    if (rows.length === 0) return null;
+    let latest = '';
+    for (const r of rows) {
+      if (r.updated_at > latest) latest = r.updated_at;
+    }
+    return latest.length > 0 ? latest : null;
+  };
+
   return {
     getPreference,
     savePreference,
@@ -189,6 +206,7 @@ export function createPreferenceService(deps: PreferenceServiceDeps) {
     clearConditions,
     getConstraints,
     hasConditions,
+    latestConditionAt,
   };
 }
 

@@ -82,10 +82,15 @@ export async function registerPlanRoutes(
     //    用户后来加了伤，提示要立刻跟着变（不用等重新生成计划）
     const constraints = preferenceService?.getConstraints(ownerId) ?? [];
     const safetyNotes = constraints.map((c) => {
-      const skippedCount = days.reduce(
-        (n, d) => n + d.skipped.filter((sk) => sk.reason === c.label).length,
-        0,
-      );
+      // ⚠️ 跨天去重 —— 同一个动作可能在多个训练日被跳过（例：full_body 的两天都有腿日），
+      //    直接累加会把"避开 1 个动作"报成"避开 2 个"
+      const names = new Set<string>();
+      for (const d of days) {
+        for (const sk of d.skipped) {
+          if (sk.reason === c.label) names.add(sk.name);
+        }
+      }
+      const skippedCount = names.size;
       return {
         key: c.key,
         label: c.label,
@@ -94,6 +99,16 @@ export async function registerPlanRoutes(
         skippedCount,
       };
     });
+
+    // ⚠️ 计划是不是在用户【添加损伤之前】生成的？
+    //    那样的话 days 里还留着不安全的动作 —— 只提示"避开 N 个动作"不够，
+    //    必须让用户知道该重新生成。
+    //
+    //    ⚠️ 用【生成时的快照】比对，而不是比"创建时间先后"——
+    //    秒级时间戳分不清同一秒内的两个事件，会把刚按新损伤生成的计划误判为过期。
+    const latestConditionAt = preferenceService?.latestConditionAt(ownerId) ?? null;
+    const snapshot = plan.conditions_snapshot ?? null;
+    const stale = latestConditionAt !== null && latestConditionAt !== snapshot;
 
     return ok({
       id: plan.id,
@@ -105,6 +120,10 @@ export async function registerPlanRoutes(
       notes: plan.notes,
       days,
       safetyNotes,
+      stale,
+      staleMessage: stale
+        ? '这份计划是在你填写运动损伤之前生成的，里面可能还有不适合你的动作，建议重新生成。'
+        : null,
       disclaimer: INJURY_DISCLAIMER,
     });
   });

@@ -757,10 +757,15 @@ export function buildPlan(pool: readonly ExerciseSeed[], ctx: PlanContext): Trai
   // ⚠️ 每个约束一条提示，附上"一共跳过了几个动作"
   const constraints = ctx.constraints ?? [];
   const safetyNotes: SafetyNote[] = constraints.map((c) => {
-    const skippedCount = days.reduce(
-      (n, d) => n + d.skipped.filter((sk) => sk.reason === c.label).length,
-      0,
-    );
+    // ⚠️ 跨天去重 —— 同一个动作可能在多个训练日被跳过
+    //    （例：full_body 的两天都有腿日），直接累加会把"避开 1 个动作"报成 2 个
+    const names = new Set<string>();
+    for (const d of days) {
+      for (const sk of d.skipped) {
+        if (sk.reason === c.label) names.add(sk.name);
+      }
+    }
+    const skippedCount = names.size;
     return {
       key: c.key,
       label: c.label,

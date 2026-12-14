@@ -91,7 +91,6 @@ const call = async <T>(
   return { status: res.statusCode, body: JSON.parse(res.body) as T };
 };
 
-
 interface CondBody {
   id: number;
   key: string;
@@ -223,6 +222,49 @@ describe('约束作用到训练计划', () => {
     const allSkipped = read.body.data.days.flatMap((d) => d.skipped);
     expect(allSkipped.length).toBeGreaterThan(0);
     expect(allSkipped[0]?.reason).toBe('膝关节');
+  });
+});
+
+describe('计划过期检测', () => {
+  it('⚠️ 先有计划、后加损伤 → 标记为 stale（提示重新生成）', async () => {
+    await call('DELETE', '/api/conditions');
+    await call('PUT', '/api/profile', {
+      sex: 'male',
+      age: 30,
+      heightCm: 175,
+      weightKg: 70,
+      targetWeightKg: null,
+      activityLevel: 'moderate',
+      goal: 'cut',
+      trainingFreq: 3,
+      equipment: 'gym',
+      bmiStandard: 'cn',
+    });
+
+    // 先生成计划
+    const gen = await call('POST', '/api/plan/training', {
+      trainingFreq: 3,
+      equipment: 'gym',
+      focus: 'general',
+      regenerate: true,
+    });
+    expect(gen.status).toBe(200);
+
+    // 刚生成时不该是 stale
+    const before = await call<{ data: { stale: boolean } }>('GET', '/api/plan/training');
+    expect(before.body.data.stale).toBe(false);
+
+    // 再加损伤 → 计划就过期了（里面还留着不安全的动作）
+    await call('POST', '/api/conditions', {
+      conditionKey: 'knee',
+      severity: 'moderate',
+    });
+    const after = await call<{ data: { stale: boolean; staleMessage: string | null } }>(
+      'GET',
+      '/api/plan/training',
+    );
+    expect(after.body.data.stale).toBe(true);
+    expect(after.body.data.staleMessage).toContain('重新生成');
   });
 });
 

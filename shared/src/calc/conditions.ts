@@ -315,46 +315,63 @@ export interface AvoidConstraint {
  * ⚠️ 相同部位的多个损伤会合并（避免重复排除、避免重复提示）
  */
 export function buildConstraints(conditions: readonly UserConditionInput[]): AvoidConstraint[] {
-  const byKey = new Map<string, AvoidConstraint>();
+  // ⚠️ 先【按类型分组、取最严的严重程度】，再统一构建
+  //
+  //    之前的写法是"边遍历边合并"：第一次登记时按当时的 severity 算出
+  //    maxDifficulty，后来只把 severity 字段提上去，**没有重算**。
+  //    结果同样两条数据，登记顺序不同结果不同：
+  //      先 mild 后 severe → maxDifficulty = null（漏了封顶）
+  //      先 severe 后 mild → maxDifficulty = beginner
+  //    分组后再构建就与顺序无关了。
+  interface Group {
+    severity: ConditionSeverity;
+    inputs: UserConditionInput[];
+  }
+  const groups = new Map<ConditionKey, Group>();
 
   for (const cond of conditions) {
-    const rule = CONDITION_RULES[cond.key] ?? CONDITION_RULES.custom;
-    const effect = SEVERITY_EFFECT[cond.severity] ?? SEVERITY_EFFECT.mild;
-
-    const existing = byKey.get(rule.key);
-    if (existing) {
-      // 同类型再登记一次 → 取更严格的那份
-      existing.avoidParts = [...new Set([...existing.avoidParts, ...rule.avoidParts])];
-      existing.avoidPatterns = [...new Set([...existing.avoidPatterns, ...rule.avoidPatterns])];
-      existing.severity =
-        rankSeverity(existing.severity) >= rankSeverity(cond.severity)
-          ? existing.severity
-          : cond.severity;
+    const key = (CONDITION_RULES[cond.key] ?? CONDITION_RULES.custom).key;
+    const cur = groups.get(key);
+    if (!cur) {
+      groups.set(key, { severity: cond.severity, inputs: [cond] });
       continue;
     }
+    cur.inputs.push(cond);
+    if (rankSeverity(cond.severity) > rankSeverity(cur.severity)) {
+      cur.severity = cond.severity;
+    }
+  }
+
+  const rank: Record<Difficulty, number> = { beginner: 0, intermediate: 1, advanced: 2 };
+  const out: AvoidConstraint[] = [];
+
+  for (const [key, group] of groups) {
+    const rule = CONDITION_RULES[key] ?? CONDITION_RULES.custom;
+    const severity = group.severity;
+    const effect = SEVERITY_EFFECT[severity] ?? SEVERITY_EFFECT.mild;
 
     const avoidPatterns = effect.usePatterns ? [...rule.avoidPatterns] : [];
     const avoidParts = effect.useParts ? [...rule.avoidParts] : [];
 
-    // 自定义：用户显式指定的部位/模式优先
-    if (cond.key === 'custom') {
+    // ⚠️ 用户【显式勾选】的部位/模式一律生效 —— 不只是"自定义"类型。
+    //    用户在预设类型下额外勾了"要避开胸部"，那是明确表达，不能被静默丢掉。
+    for (const cond of group.inputs) {
       if (cond.avoidPatterns) avoidPatterns.push(...cond.avoidPatterns);
       if (cond.avoidParts) avoidParts.push(...cond.avoidParts);
     }
 
     // 难度上限 = 严重程度统一封顶 与 规则自身上限，取更严的
-    const rank: Record<Difficulty, number> = { beginner: 0, intermediate: 1, advanced: 2 };
     const caps: Array<Difficulty | null> = effect.useDifficulty
-      ? [SEVERITY_DIFFICULTY_CAP[cond.severity], rule.maxDifficulty]
+      ? [SEVERITY_DIFFICULTY_CAP[severity], rule.maxDifficulty]
       : [];
     const present = caps.filter((d): d is Difficulty => d !== null);
     const maxDifficulty: Difficulty | null =
       present.length === 0 ? null : present.reduce((acc, d) => (rank[d] < rank[acc] ? d : acc));
 
-    byKey.set(rule.key, {
+    out.push({
       key: rule.key,
       label: rule.label,
-      severity: cond.severity,
+      severity,
       avoidParts: [...new Set(avoidParts)],
       avoidPatterns: [...new Set(avoidPatterns)],
       avoidEquipment: [...rule.avoidEquipment],
@@ -364,7 +381,7 @@ export function buildConstraints(conditions: readonly UserConditionInput[]): Avo
     });
   }
 
-  return [...byKey.values()];
+  return out;
 }
 
 function rankSeverity(s: ConditionSeverity): number {

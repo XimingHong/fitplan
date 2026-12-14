@@ -10,7 +10,7 @@ import {
   SEVERITY_LABEL,
   type ExerciseSeed,
 } from '../src/index.js';
-import { buildPlan, type PlanContext } from '../src/index.js';
+import { buildPlan, PART_QUOTA, type PlanContext } from '../src/index.js';
 
 /**
  * 运动损伤避让规则（§新增）
@@ -130,6 +130,38 @@ describe('buildConstraints', () => {
     expect(c[0]?.severity).toBe('severe');
   });
 
+  it('⚠️ 合并结果与登记顺序无关（回归：曾出现"先mild后severe漏封顶"）', () => {
+    const mildFirst = buildConstraints([
+      { key: 'knee', severity: 'mild' },
+      { key: 'knee', severity: 'severe' },
+    ]);
+    const severeFirst = buildConstraints([
+      { key: 'knee', severity: 'severe' },
+      { key: 'knee', severity: 'mild' },
+    ]);
+    expect(mildFirst).toEqual(severeFirst);
+    // severe 的封顶必须生效
+    expect(mildFirst[0]?.maxDifficulty).toBe('beginner');
+  });
+
+  it('⚠️ 合并时也要重算难度上限（不只是 severity 字段）', () => {
+    // recovery 规则自身有 beginner 封顶 —— 合并后不能丢
+    const c = buildConstraints([
+      { key: 'recovery', severity: 'mild' },
+      { key: 'recovery', severity: 'severe' },
+    ]);
+    expect(c[0]?.maxDifficulty).toBe('beginner');
+    expect(c[0]?.avoidPatterns).toContain('squat');
+  });
+
+  it('⚠️ 预设类型下用户额外勾的避让部位也要生效（不能静默丢掉）', () => {
+    const c = buildConstraints([
+      { key: 'knee', severity: 'mild', avoidParts: ['chest'], avoidPatterns: ['carry'] },
+    ]);
+    expect(c[0]?.avoidParts).toContain('chest');
+    expect(c[0]?.avoidPatterns).toContain('carry');
+  });
+
   it('custom → 用户显式指定的部位/模式生效', () => {
     const c = buildConstraints([
       { key: 'custom', severity: 'mild', avoidParts: ['shoulders'], avoidPatterns: ['carry'] },
@@ -191,6 +223,57 @@ describe('编排器集成', () => {
     for (const day of plan.days) {
       expect(day.exercises.length).toBeGreaterThan(0);
     }
+  });
+
+  it('⚠️ 通用替代日也要守部位配额（不能塞 4 个同部位动作）', () => {
+    // 一个"胸部动作很多"的池：通用日如果不管配额，会挑 4 个胸部动作
+    const chestHeavy: ExerciseSeed[] = [
+      ex('上斜俯卧撑', 'chest', 'horizontal_push'),
+      ex('下斜俯卧撑', 'chest', 'horizontal_push'),
+      ex('跪姿俯卧撑', 'chest', 'horizontal_push'),
+      ex('标准俯卧撑', 'chest', 'horizontal_push'),
+      ex('平板支撑', 'core', 'isolation'),
+      ex('臀桥', 'glutes', 'hinge'),
+      ex('坐姿划船', 'back', 'horizontal_pull'),
+      ex('哑铃推举', 'shoulders', 'vertical_push'),
+    ];
+    // 排除推日要用的所有部位 → 推日变空 → 走通用替代日
+    const constraints = buildConstraints([
+      {
+        key: 'custom',
+        severity: 'mild',
+        avoidParts: ['chest', 'shoulders', 'triceps', 'biceps'],
+      },
+    ]);
+    const plan = buildPlan(chestHeavy, { ...CTX, constraints });
+
+    for (const day of plan.days) {
+      const counts = new Map<string, number>();
+      for (const e of day.exercises) {
+        counts.set(e.part, (counts.get(e.part) ?? 0) + 1);
+      }
+      for (const [part, n] of counts) {
+        expect(n).toBeLessThanOrEqual(PART_QUOTA[part as keyof typeof PART_QUOTA]);
+      }
+    }
+  });
+
+  it('⚠️ 避开数量按动作去重（同一动作在多个训练日被跳过只算一次）', () => {
+    // 3 次/周里有两天都含腿日 → 同一个深蹲动作会被记两次
+    const constraints = buildConstraints([{ key: 'knee', severity: 'moderate' }]);
+    const plan = buildPlan(POOL, { ...CTX, constraints });
+    const note = plan.safetyNotes[0];
+    expect(note).toBeDefined();
+    if (!note) return;
+
+    // 统计 skipped 里该原因的唯一动作数，应与 skippedCount 相等
+    const names = new Set(
+      plan.days
+        .flatMap((d) => d.skipped)
+        .filter((s) => s.reason === note.label)
+        .map((s) => s.name),
+    );
+    expect(note.skippedCount).toBe(names.size);
   });
 
   it('记录了被跳过的动作和原因（用户要看到"为什么少了深蹲"）', () => {

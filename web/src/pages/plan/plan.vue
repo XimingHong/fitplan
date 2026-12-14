@@ -30,6 +30,12 @@
         </text>
       </view>
 
+      <!-- ⚠️ 计划过期提示（在安全提示之前 —— 这是更需要用户行动的一条） -->
+      <view v-if="plan && plan.stale" class="stale-box">
+        <text class="stale-text">{{ plan.staleMessage }}</text>
+        <button class="stale-btn" @tap="openGenerate">重新生成</button>
+      </view>
+
       <!-- ⚠️ 运动损伤的安全提示（放在训练日列表之前 —— 用户要先看到"为什么不一样了"） -->
       <view v-if="plan && plan.safetyNotes && plan.safetyNotes.length > 0" class="safety-box">
         <view v-for="note in plan.safetyNotes" :key="note.key" class="safety-note">
@@ -731,6 +737,34 @@ async function generate(trainingFreq: number, equipment: Equipment, focus: Focus
   font-size: $fs-sm;
   font-weight: 600;
   color: $text;
+}
+
+/* ===== 计划过期提示 ===== */
+.stale-box {
+  margin-top: $sp-3;
+  padding: $sp-3;
+  background: rgba(229, 72, 77, 0.08);
+  border-left: 4rpx solid $danger;
+  border-radius: $r-sm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.stale-text {
+  flex: 1;
+  font-size: $fs-sm;
+  color: $text;
+  line-height: 1.6;
+}
+.stale-btn {
+  margin: 0 0 0 $sp-3;
+  padding: 0 $sp-3;
+  height: 56rpx;
+  line-height: 56rpx;
+  font-size: $fs-sm;
+  color: #fff;
+  background: $danger;
+  border-radius: $r-sm;
 }
 
 /* ===== 运动损伤安全提示 ===== */

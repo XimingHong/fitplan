@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  allocateSlotKcal,
-  buildDietPlan,
-  type DietFood,
-  type DietPlan,
-} from '../src/calc/diet.js';
+import { allocateSlotKcal, buildDietPlan, type DietFood, type DietPlan } from '../src/calc/diet.js';
 import type { Goal, MacroTarget } from '../src/types/profile.js';
 
 /**

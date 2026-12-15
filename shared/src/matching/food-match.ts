@@ -172,6 +172,20 @@ export type MatchTier = 'trusted' | 'confirm' | 'weak';
  *   0.62–0.85   → confirm（库内数据但需用户确认）
  *   < 0.62      → weak（用模型自己的 per100g 兜底）
  */
+/**
+ * 长度比（带下限）
+ *
+ * ⚠️ 下限 0.84 是为了让 contains 档的分数落在方案 §4.4 写的 0.75~0.90 区间内。
+ *    没有下限时，「牛肉粒」↔「牛肉」这类"长查询包含短名"的正常匹配
+ *    会因为长度比 0.67 算成 0.60，掉进 weak 档（要用模型估算，很不划算）。
+ */
+const LENGTH_RATIO_FLOOR = 0.84;
+
+function lengthRatio(shorter: number, longer: number): number {
+  if (longer <= 0) return 1;
+  return Math.max(LENGTH_RATIO_FLOOR, Math.min(1, shorter / longer));
+}
+
 export function tierOf(score: number): MatchTier {
   if (score >= 0.85) return 'trusted';
   if (score >= 0.62) return 'confirm';
@@ -216,10 +230,13 @@ export function matchFood(query: string, pool: readonly MatchableFood[]): MatchR
         continue;
       }
       // 互含：按长度比打分
+      // ⚠️ 长度比要有【下限】—— 否则「牛肉粒」匹配「牛肉」只有 0.95×2/3=0.63，
+      //    「水煮鸡胸脯肉做法」匹配「鸡胸脯肉」只有 0.44 → 全都掉进 weak 档
+      //    （要用模型估算）。但它们明明是很好的匹配。
       if (a.includes(q) && q.length > 0) {
-        consider(f, 0.95 * (q.length / a.length), 'alias', alias);
+        consider(f, 0.95 * lengthRatio(q.length, a.length), 'alias', alias);
       } else if (q.includes(a)) {
-        consider(f, 0.95 * (a.length / q.length), 'alias', alias);
+        consider(f, 0.95 * lengthRatio(a.length, q.length), 'alias', alias);
       }
     }
   }
@@ -229,9 +246,9 @@ export function matchFood(query: string, pool: readonly MatchableFood[]): MatchR
     const n = normalizeFoodName(f.name);
     if (n.length === 0) continue;
     if (n.includes(q)) {
-      consider(f, 0.9 * (q.length / n.length), 'contains', f.name);
+      consider(f, 0.9 * lengthRatio(q.length, n.length), 'contains', f.name);
     } else if (q.includes(n)) {
-      consider(f, 0.9 * (n.length / q.length), 'contains', f.name);
+      consider(f, 0.9 * lengthRatio(n.length, q.length), 'contains', f.name);
     }
   }
 

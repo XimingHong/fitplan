@@ -24,6 +24,8 @@ const env = loadEnv({
   NODE_ENV: 'test',
   DATA_DIR: dataDir,
   AUTH_MODE: 'single',
+  // 测试靠 x-user-id 头切换用户 → 显式打开这个开发便利
+  ALLOW_DEV_USER_HEADER: 'true',
 });
 
 const db: Db = createDb({ dataDir });

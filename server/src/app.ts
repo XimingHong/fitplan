@@ -80,6 +80,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   //    request-context 的 onRequest hook 里要用它们解析 token
   app.decorate('authService', createAuthService({ db, env }));
   app.decorate('authMode', env.AUTH_MODE);
+  app.decorate('allowDevUserHeader', env.ALLOW_DEV_USER_HEADER === 'true');
   await app.register(requestContextPlugin);
 
   // ③ 安全响应头

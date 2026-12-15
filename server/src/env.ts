@@ -45,6 +45,16 @@ const envSchema = z.object({
    */
   AUTH_MODE: z.enum(['single', 'multi']).default('single'),
 
+  /**
+   * 是否允许用 `x-user-id` 头切换用户（纯开发便利）
+   *
+   * ⚠️ 默认 false。
+   *    ⚠️ **绝对不要在多人共用的部署上打开** ——
+   *       这个头能让任何人读写任意用户的数据。
+   *    ⚠️ 且只在 AUTH_MODE=single 且非生产环境时才生效（见 request-context.ts）。
+   */
+  ALLOW_DEV_USER_HEADER: z.enum(['true', 'false']).default('false'),
+
   // ===== 微信小程序登录 =====
   WECHAT_APP_ID: z.string().default(''),
   WECHAT_APP_SECRET: z.string().default(''),

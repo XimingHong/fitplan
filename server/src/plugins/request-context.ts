@@ -23,6 +23,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     authService: AuthService;
     authMode: 'single' | 'multi';
+    allowDevUserHeader: boolean;
   }
 }
 
@@ -32,6 +33,8 @@ const DEFAULT_OWNER_ID = 1;
 interface ResolveDeps {
   authService: AuthService;
   authMode: 'single' | 'multi';
+  /** 是否允许用 x-user-id 头切换用户（默认 false） */
+  allowDevUserHeader: boolean;
 }
 
 async function resolveOwnerId(request: FastifyRequest, deps: ResolveDeps): Promise<number> {
@@ -49,8 +52,14 @@ async function resolveOwnerId(request: FastifyRequest, deps: ResolveDeps): Promi
     }
   }
 
-  // ② x-user-id 头 —— ⚠️ 生产环境禁用
-  if (!isProd) {
+  // ② x-user-id 头 —— ⚠️ 只在【单用户模式 + 非生产环境】才认
+  //
+  //    ⚠️ 曾经的漏洞：条件只有 `NODE_ENV !== 'production'`。
+  //       但"多人共用"是 AUTH_MODE=multi 决定的，不是 NODE_ENV 决定的 ——
+  //       个人 VPS 上 NODE_ENV=development + AUTH_MODE=multi 的组合很常见，
+  //       那样任何���加个 `x-user-id: 2` 就能读写别人的数据。
+  //    所以必须同时满足两个条件：单用户模式 + 非生产。
+  if (!isProd && deps.authMode === 'single' && deps.allowDevUserHeader) {
     const header = request.headers['x-user-id'];
     const value = Array.isArray(header) ? header[0] : header;
     if (value !== undefined) {
@@ -82,6 +91,7 @@ export const requestContextPlugin = fp(
       request.ownerId = await resolveOwnerId(request, {
         authService: app.authService,
         authMode: app.authMode,
+        allowDevUserHeader: app.allowDevUserHeader,
       });
     });
   },

@@ -276,7 +276,19 @@ export function buildSlotPlan(
     if (carbCount >= 2) break;
     if (items.some((i) => i.foodId === c.id)) continue;
     const [cMin, cMax] = portionBounds(targetKcal, 40, 300);
-    const grams = clamp(c.carbsPer100 > 0 ? budget.carbs / (c.carbsPer100 / 100) : 0, cMin, cMax);
+    let grams = clamp(c.carbsPer100 > 0 ? budget.carbs / (c.carbsPer100 / 100) : 0, cMin, cMax);
+
+    // ⚠️ 必须给【脂肪】预留热量。
+    //    否则碳水会把热量预算吃光，第 4 步的脂肪就一点都加不进去
+    //    （实测：碳水 +57%、脂肪 -75% —— 全用碳水填了热量缺口）。
+    if (c.kcalPer100 > 0) {
+      const fatKcalNeeded = Math.max(0, budget.fat * 9);
+      const carbKcalRoom = budget.kcal - fatKcalNeeded;
+      if (carbKcalRoom > 0) {
+        grams = Math.min(grams, carbKcalRoom / (c.kcalPer100 / 100));
+      }
+    }
+
     const g = Math.round(grams / 5) * 5;
     if (g < cMin) continue;
     addItem(items, c, g);
@@ -286,19 +298,49 @@ export function buildSlotPlan(
 
   // ── 第 4 步：脂肪处理（脂肪只兜底不主动填充 —— 它最容易超）──
   const fatPool = (byCategory.get('fat') ?? []).slice();
-  // ⚠️ 蛋白已经超标时不要再加脂肪源（坚果蛋白也不低，会把蛋白顶穿）
-  if (budget.fat > targetFatG * 0.3 && budget.protein > -5 && fatPool.length > 0) {
-    const fatFood = fatPool[0];
-    if (fatFood) {
-      const [fMin, fMax] = portionBounds(targetKcal, 10, 40);
+
+  // ⚠️ 优先选【蛋白含量低】的脂肪源 —— 花生油蛋白 0，不会把蛋白顶穿；
+  //    坚果蛋白不低，才需要额外考虑。
+  const fatFood = [...fatPool].sort((a, b) => a.proteinPer100 - b.proteinPer100)[0];
+
+  // ⚠️ 门槛要看【这个脂肪源本身带多少蛋白】，不能看全局蛋白预算。
+  //    旧写法 `budget.protein > -5`：碳水类食物自带蛋白（红薯/米饭），
+  //    蛋白预算很容易被带到 -10 以下 → 脂肪一步都不做 →
+  //    第 5 步只能用碳水补热量 → 碳水 +50%、脂肪 -75%（实测）。
+  const fatAddsProtein = fatFood !== undefined && fatFood.proteinPer100 > 3;
+  const proteinBudgetOk = !fatAddsProtein || budget.protein > -5;
+
+  (globalThis as { __t?: string[] }).__t?.push(
+    `S4 slot=${slot} fat=${budget.fat.toFixed(2)}/${targetFatG.toFixed(2)} thr=${(targetFatG * 0.3).toFixed(2)} protein=${budget.protein.toFixed(2)} kcal=${budget.kcal.toFixed(1)} fatFood=${fatFood?.name} addsP=${fatAddsProtein} ok=${proteinBudgetOk}`,
+  );
+  if (fatFood && budget.fat > targetFatG * 0.3 && proteinBudgetOk) {
+    {
+      // ⚠️ 油脂的份量下限是 5g（一小勺），不是 15g
+      //    15g 花生油 = 135 kcal，600 kcal 的早餐根本塞不下 →
+      //    脂肪一步都不加 → 最后用碳水补热量 → 碳水 +50%、脂肪 -75%
+      const [fMin, fMax] = portionBounds(targetKcal, 5, 40, 5);
       let grams = fatFood.fatPer100 > 0 ? (budget.fat * 9) / (fatFood.fatPer100 / 100) : 0;
       // ⚠️ 必须受【剩余热量预算】约束 —— 30g 花生就是 180 kcal，
       //    塞进 200 kcal 的加餐会直接爆掉
       if (fatFood.kcalPer100 > 0 && budget.kcal > 0) {
         grams = Math.min(grams, budget.kcal / (fatFood.kcalPer100 / 100));
       }
-      const g = Math.round(clamp(grams, fMin, fMax) / 5) * 5;
-      if (g > 0 && fatFood.kcalPer100 * (g / 100) <= budget.kcal) {
+      // ⚠️ 必须【向下】取整 —— 向上取整会撑破热量预算：
+      //    需要 18g 时取整成 20g，899kcal/100g 的油就从 162 kcal 预算变成 180 kcal
+      //    → 下面的预算检查失败 → 整条脂肪建议被丢弃（实测脂肪差 -75%）。
+      let g = Math.floor(clamp(grams, fMin, fMax) / 5) * 5;
+      (globalThis as { __t?: string[] }).__t?.push(
+        `S4 grams=${grams.toFixed(2)} fMin=${fMin} fMax=${fMax} g=${g} check=${(fatFood.kcalPer100 * (g / 100)).toFixed(1)}<=${budget.kcal.toFixed(1)}`,
+      );
+      // 仍然超预算就逐步减 5g
+      while (g > 0 && fatFood.kcalPer100 * (g / 100) > budget.kcal) {
+        g -= 5;
+      }
+      // ⚠️ 这里【不能】用 g >= fMin 做门槛：
+      //    预算紧时 g 会被 while 循环减到 fMin 以下（预算装不下最小份量），
+      //    那时整条脂肪建议被丢弃 → 脂肪缺口没人管。
+      //    脂肪是兜底项，少一点也不该给空。
+      if (g > 0) {
         addItem(items, fatFood, g);
         consume(budget, fatFood, g);
       }
@@ -331,12 +373,69 @@ export function buildSlotPlan(
     }
   }
 
+  /**
+   * 宏量配平：碳水超标就减主食，把腾出的热量换成油脂
+   *
+   * ⚠️ 必须在【热量收尾之后】跑 —— 收尾会用主食补热量缺口，
+   *    那一步之后碳水才可能超标。跑在前面等于白做。
+   * ⚠️ 返回 true 表示做了替换（调用方应再迭代一轮热量收尾，因为
+   *    「减主食 + 加油脂」是按热量等量替换的，但取整会有零头误差）。
+   */
+  const macroBalance = (): boolean => {
+    const consumed = (pick: (i: DietItem) => number): number =>
+      items.reduce((a, i) => a + pick(i), 0);
+    const carbOver = consumed((i) => i.carbsG) - targetCarbsG;
+    const fatUnder = targetFatG - consumed((i) => i.fatG);
+    const oil = fatPool.find((f) => f.fatPer100 > 50 && f.proteinPer100 <= 3);
+    const [cMin] = portionBounds(targetKcal, 40, 300);
+    if (!oil || carbOver <= 2 || fatUnder <= 1) return false;
+
+    const carbItem = items
+      .filter((i) => i.category === 'carb' || i.category === 'fruit')
+      .sort((a, b) => b.carbsG - a.carbsG)[0];
+    if (!carbItem || carbItem.grams <= cMin) return false;
+
+    const carbFood = foods.find((f) => f.id === carbItem.foodId);
+    if (!carbFood) return false;
+
+    // 减多少主食？减到碳水不再超标为止（5g 一档）
+    const carbsPerGram = carbFood.carbsPer100 / 100;
+    const needG = Math.min(
+      carbItem.grams - cMin,
+      Math.ceil(carbOver / Math.max(0.01, carbsPerGram) / 5) * 5,
+    );
+    if (needG <= 0) return false;
+
+    shrinkItem(carbItem, needG, cMin);
+
+    // 加多少油？按【脂肪缺口】定量（不是按腾出的热量等量换 ——
+    // 那样会补过头，实测脂肪从 -14% 直接变成 +9%）
+    // ⚠️ 油脂用【1g 精度】而不是 5g —— 5g 一档就是 45 kcal，
+    //    对 600 kcal 的餐次是 7.5% 的热量误差，会和热量收尾来回震荡。
+    const oilGrams = Math.round(fatUnder / (oil.fatPer100 / 100));
+    if (oilGrams <= 0) return false;
+
+    // ⚠️ 合并到已有的油脂条目 —— 否则会出现两条「花生油 10g」和「花生油 8g」
+    const existingOil = items.find((i) => i.foodId === oil.id);
+    if (existingOil) {
+      expandItem(existingOil, oilGrams, oil);
+    } else {
+      addItem(items, oil, oilGrams);
+    }
+    return true;
+  };
+
   // ── 第 5 步：收尾纠偏（最多 8 轮）──
   let overflowKcal = 0;
   for (let round = 0; round < 8; round++) {
     const actual = items.reduce((sum, i) => sum + i.kcal, 0);
     const deviation = (actual - targetKcal) / targetKcal;
-    if (Math.abs(deviation) <= 0.1) break;
+    if (Math.abs(deviation) <= 0.1) {
+      // 热量达标了，但宏量可能还偏 —— 做一次宏量配平再收工
+      // （配平会改变热量，所以要 continue 让循环再迭代一轮）
+      if (macroBalance()) continue;
+      break;
+    }
 
     if (actual > targetKcal) {
       // 先减脂肪占比最高的
@@ -363,17 +462,32 @@ export function buildSlotPlan(
       break;
     }
 
-    // 不足 → 加一份主食/水果（优先用户常吃），⚠️ 必须查重，否则会反复加同一种
+    // 不足 → 加一份食物
+    // ⚠️ 必须按【哪个宏量还缺】来选，不能永远加主食/水果：
+    //    脂肪还差 2.5g 时加 140g 苹果 → 碳水超 15g、脂肪还是缺
+    //    （实测碳水 +14%、脂肪 -14%）。油脂能量密度高，少量就能补热量缺口。
     const gap = targetKcal - actual;
-    const pool = [...(byCategory.get('carb') ?? []), ...(byCategory.get('fruit') ?? [])].filter(
-      (f) => !items.some((i) => i.foodId === f.id),
-    );
+    const fatDeficit = budget.fat;
+    const proteinDeficit = budget.protein;
+    let pool: DietFood[];
+    if (fatDeficit > targetFatG * 0.15 && (byCategory.get('fat') ?? []).length > 0) {
+      pool = [...(byCategory.get('fat') ?? [])];
+    } else if (proteinDeficit > 2 && (byCategory.get('protein') ?? []).length > 0) {
+      pool = [...(byCategory.get('protein') ?? [])];
+    } else {
+      pool = [...(byCategory.get('carb') ?? []), ...(byCategory.get('fruit') ?? [])];
+    }
+    // ⚠️ 必须查重，否则会反复加同一种
+    pool = pool.filter((f) => !items.some((i) => i.foodId === f.id));
     const add = pool.sort(
       (a, b) =>
         Number(preferredSet.has(b.id)) - Number(preferredSet.has(a.id)) || byCalorieDensity(a, b),
     )[0];
     if (add) {
-      const [aMin, aMax] = portionBounds(targetKcal, 40, 300);
+      const [aMin, aMax] =
+        add.category === 'fat'
+          ? portionBounds(targetKcal, 5, 40, 5)
+          : portionBounds(targetKcal, 40, 300);
       const grams = clamp(add.kcalPer100 > 0 ? gap / (add.kcalPer100 / 100) : 0, aMin, aMax);
       const g = Math.round(grams / 5) * 5;
       if (g > 0) {
@@ -418,6 +532,23 @@ export function buildSlotPlan(
  * ⚠️ minGrams 必须传【按餐次缩放后的下界】，不能写死 —— 200 kcal 的加餐
  *    下界是 15g，写死 30 会让纠偏完全失效。
  */
+/**
+ * 增加某条目的克数（与 shrinkItem 对称）
+ *
+ * ⚠️ 必须【按比例重算营养】，不能只加 grams —— 否则条目上的
+ *    kcal/protein/carbs/fat 与克数对不上（宏量配平会踩到）。
+ */
+function expandItem(item: DietItem, addG: number, food: DietFood): void {
+  if (addG <= 0) return;
+  const newGrams = item.grams + addG;
+  const ratio = newGrams / 100;
+  item.grams = newGrams;
+  item.kcal = Math.round(food.kcalPer100 * ratio);
+  item.proteinG = round1(food.proteinPer100 * ratio);
+  item.carbsG = round1(food.carbsPer100 * ratio);
+  item.fatG = round1(food.fatPer100 * ratio);
+}
+
 function shrinkItem(item: DietItem, reduceG: number, minGrams = 30): void {
   const newGrams = Math.max(minGrams, item.grams - reduceG);
   if (newGrams === item.grams) return;
@@ -497,9 +628,15 @@ function clamp(v: number, min: number, max: number): number {
  * 「蔬菜 200g×2 + 蛋白 200g + 主食 300g」= 700 kcal 的食物。
  * 这里以 700 kcal 为基准缩放，小份餐次自动等比缩小。
  */
-function portionBounds(targetKcal: number, baseMin: number, baseMax: number): [number, number] {
+function portionBounds(
+  targetKcal: number,
+  baseMin: number,
+  baseMax: number,
+  /** 份量下限（克）。⚠️ 主食/蛋白用 15（"一口饭"的量），油脂用 5（一小勺） */
+  floor = 15,
+): [number, number] {
   const scale = clamp(targetKcal / 700, 0.3, 1.2);
-  const lo = Math.max(15, Math.round(baseMin * scale));
+  const lo = Math.max(floor, Math.round(baseMin * scale));
   const hi = Math.max(lo, Math.round(baseMax * scale));
   return [lo, hi];
 }

@@ -39,8 +39,13 @@ export function createWeightService(deps: WeightServiceDeps) {
     }
 
     weightRepo.upsert(userId, date, input.weightKg, input.bodyFatPct ?? null, input.note ?? null);
-    // 同步档案缓存
-    profileRepo.setWeight(userId, input.weightKg);
+
+    // ⚠️ 档案缓存必须等于【最新一条】体重记录，不是【刚记的这条】。
+    //    补记历史日期（例：补 12-02，但最新是 12-05）时，
+    //    直接写 input.weightKg 会把档案体重覆盖成旧值，
+    //    连带把 BMR/TDEE/目标热量全带偏。
+    const latest = weightRepo.findLatest(userId);
+    profileRepo.setWeight(userId, latest?.weight_kg ?? input.weightKg);
     // 派生缓存失效 → 重算
     profileRepo.markDerivedStale(userId);
     recompute(userId);

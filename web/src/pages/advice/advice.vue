@@ -86,7 +86,8 @@
           <view class="gap-bar-row">
             <text class="gap-bar-label">热量</text>
             <view class="gap-bar-track">
-              <view class="gap-bar-fill" :style="{ width: gapBarWidth(advice.gaps.kcal) }"></view>
+              <!-- ⚠️ style 必须绑字符串（微信小程序不支持对象形式的 :style） -->
+              <view class="gap-bar-fill" :style="`width:${gapBarWidth(advice.gaps.kcal)}`"></view>
             </view>
           </view>
           <view class="gap-bar-row">
@@ -94,7 +95,7 @@
             <view class="gap-bar-track">
               <view
                 class="gap-bar-fill"
-                :style="{ width: gapBarWidthProtein(advice.gaps.proteinG) }"
+                :style="`width:${gapBarWidthProtein(advice.gaps.proteinG)}`"
               ></view>
             </view>
           </view>

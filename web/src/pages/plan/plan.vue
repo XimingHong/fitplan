@@ -87,21 +87,21 @@
         <view class="macro-row">
           <view class="macro-item">
             <view class="macro-bar">
-              <view class="macro-bar-fill" :style="{ width: '100%', background: '#3b82f6' }"></view>
+              <view class="macro-bar-fill" :style="'width:100%;background:#3b82f6'"></view>
             </view>
             <text class="macro-label">蛋白目标</text>
             <text class="macro-value num">{{ dietTarget.targetProteinG }}g</text>
           </view>
           <view class="macro-item">
             <view class="macro-bar">
-              <view class="macro-bar-fill" :style="{ width: '100%', background: '#a855f7' }"></view>
+              <view class="macro-bar-fill" :style="'width:100%;background:#a855f7'"></view>
             </view>
             <text class="macro-label">碳水目标</text>
             <text class="macro-value num">{{ dietTarget.targetCarbsG }}g</text>
           </view>
           <view class="macro-item">
             <view class="macro-bar">
-              <view class="macro-bar-fill" :style="{ width: '100%', background: '#f59e0b' }"></view>
+              <view class="macro-bar-fill" :style="'width:100%;background:#f59e0b'"></view>
             </view>
             <text class="macro-label">脂肪目标</text>
             <text class="macro-value num">{{ dietTarget.targetFatG }}g</text>
@@ -118,12 +118,12 @@
             <text class="meal-kcal num">约 {{ slot.kcal }} kcal</text>
           </view>
           <view class="meal-line">
-            <text class="meal-dot" :style="{ background: '#3b82f6' }"></text>
+            <text class="meal-dot" :style="'background:#3b82f6'"></text>
             <text class="meal-line-text">蛋白目标</text>
             <text class="meal-line-value num">{{ slot.proteinG }}g</text>
           </view>
           <view class="meal-line">
-            <text class="meal-dot" :style="{ background: '#a855f7' }"></text>
+            <text class="meal-dot" :style="'background:#a855f7'"></text>
             <text class="meal-line-text">碳水目标</text>
             <text class="meal-line-value num">{{ slot.carbsG }}g</text>
           </view>

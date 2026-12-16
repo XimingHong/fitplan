@@ -9,7 +9,9 @@
         </text>
       </view>
       <view class="track">
-        <view class="fill" :style="{ width: item.percent + '%', background: item.color }"></view>
+        <!-- ⚠️ style 必须绑【字符串】—— 微信小程序的 :style 不支持对象，
+             绑对象的话小程序端宽度/颜色全都不生效（进度条画不出来） -->
+        <view class="fill" :style="`width:${item.percent}%;background:${item.color}`"></view>
       </view>
     </view>
   </view>

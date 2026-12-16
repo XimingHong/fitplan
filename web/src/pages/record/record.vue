@@ -86,7 +86,8 @@
           <text class="summary-value num">{{ summary.kcal }} / {{ targetKcal }} kcal</text>
         </view>
         <view class="progress">
-          <view class="progress-fill" :style="{ width: progressWidth }"></view>
+          <!-- ⚠️ style 必须绑字符串（微信小程序不支持对象形式的 :style） -->
+          <view class="progress-fill" :style="`width:${progressWidth}`"></view>
         </view>
         <view class="row-between summary-sub">
           <text class="summary-label num">蛋白 {{ summary.proteinG }}g</text>

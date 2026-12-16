@@ -184,10 +184,7 @@
           <text class="progress-value num">已达成 {{ progressPercent }}%</text>
         </view>
         <view class="progress-track">
-          <view
-            class="progress-fill"
-            :style="{ width: Math.min(progressPercent, 100) + '%' }"
-          ></view>
+          <view class="progress-fill" :style="`width:${Math.min(progressPercent, 100)}%`"></view>
         </view>
       </view>
       <view v-else-if="targetWeight === null" class="progress-hint text-sub">

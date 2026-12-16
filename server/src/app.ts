@@ -73,6 +73,26 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   app.decorate('repos', createRepos(db));
 
   // ① 错误处理 —— 必须最先注册，后续所有插件的异常才有统一出口
+  // ⚠️ Node HTTP 解析器层的错误（非法请求行、请求头超限等）
+  //    发生在 Fastify 的【路由之前】→ 走不到 setErrorHandler，
+  //    会返回 Fastify 默认的 {"error":"Bad Request",...} 格式，
+  //    破坏本项目统一的 {code, msg, data} 契约。
+  //    典型触发：URL 里带【未编码的原始 UTF-8 字节】（浏览器不会这样发，
+  //    但手写 curl / 第三方脚本会）。
+  app.server.on('clientError', (_err, socket) => {
+    if (socket.writable) {
+      socket.end(
+        `HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\n` +
+          `Connection: close\r\n\r\n` +
+          JSON.stringify({
+            code: 40001,
+            msg: '请求格式错误（URL 里的中文等特殊字符需要 URL 编码）',
+            data: null,
+          }),
+      );
+    }
+  });
+
   await app.register(errorHandlerPlugin);
 
   // ② 请求上下文（ownerId）

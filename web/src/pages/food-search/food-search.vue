@@ -232,7 +232,18 @@ function onInput(): void {
   debounceTimer = setTimeout(() => void doSearch(), 300);
 }
 
+/**
+ * 请求序号 —— 防止【旧请求后到】覆盖新结果
+ *
+ * ⚠️ 典型场景：输入「鸡胸」发请求 → 马上改成「鸡胸脯」又发请求 →
+ *    第一个请求后到，把第二个的结果覆盖掉 → 列表显示的是「鸡胸」的结果，
+ *    但输入框里是「鸡胸脯」→ 用户点了却加错食物。
+ *    防抖只能减少请求量，解决不了"响应乱序"。
+ */
+let searchSeq = 0;
+
 async function doSearch(): Promise<void> {
+  const seq = ++searchSeq;
   const q = keyword.value.trim();
   if (q.length === 0) {
     results.value = [];
@@ -243,11 +254,14 @@ async function doSearch(): Promise<void> {
   searching.value = true;
   try {
     const res = await api.foods.search(q);
+    // 已经有更新的请求了 → 这次的结果作废
+    if (seq !== searchSeq) return;
     results.value = res.items;
   } catch {
+    if (seq !== searchSeq) return;
     results.value = [];
   } finally {
-    searching.value = false;
+    if (seq === searchSeq) searching.value = false;
   }
 }
 

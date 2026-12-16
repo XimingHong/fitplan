@@ -205,17 +205,38 @@ function slotTime(slot: string): string {
 }
 
 /** 加载某天的数据 */
+/**
+ * 请求序号 —— 防止【旧请求后到】覆盖新日期的数据
+ *
+ * ⚠️ 快速切换日期时（今天→昨天→今天），先发的请求可能后到，
+ *    把上一个日期的餐次显示出来。
+ */
+let loadSeq = 0;
+
 async function loadData(date: string): Promise<void> {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const [list, sum] = await Promise.all([api.meals.list(date), api.meals.summary(date)]);
+    if (seq !== loadSeq) return; // 已有更新的请求 → 这次的结果作废
     meals.value = list.meals;
     summary.value = sum;
   } catch {
-    // 失败时 request.ts 已弹 toast，这里保持空列表即可
+    if (seq !== loadSeq) return;
+    // 失败时 request.ts 已弹 toast —— 但要把列表和汇总都清空，
+    // 否则底部汇总条还留着上一个日期的数字（看起来像"今天的数据"）
     meals.value = [];
+    summary.value = {
+      date,
+      kcal: 0,
+      proteinG: 0,
+      carbsG: 0,
+      fatG: 0,
+      bySlot: {},
+      mealCount: 0,
+    };
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

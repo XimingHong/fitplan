@@ -9,6 +9,7 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, onMounted, ref, watch } from 'vue';
 import type { WeightPoint } from '@/api';
+import { xByDate, yByValue, yRange as computeYRange, type ChartPoint } from '@/utils/chart';
 
 /**
  * 体重趋势折线（canvas 自绘，不引入任何图表库）
@@ -70,11 +71,6 @@ function computeCanvasSize(): void {
 }
 
 /** 有效数据点（过滤掉非法体重，按日期升序） */
-interface ChartPoint {
-  date: string;
-  weightKg: number;
-}
-
 const validPoints = computed<ChartPoint[]>(() =>
   props.points
     .filter((p) => Number.isFinite(p.weightKg) && p.weightKg > 0)
@@ -83,23 +79,13 @@ const validPoints = computed<ChartPoint[]>(() =>
 );
 
 /** Y 轴取值范围（含目标体重的虚线位置） */
-const yRange = computed<{ min: number; max: number }>(() => {
-  const values = validPoints.value.map((p) => p.weightKg);
-  const target = props.targetWeight;
-  if (target !== null && target !== undefined && Number.isFinite(target) && target > 0) {
-    values.push(target);
-  }
-  if (values.length === 0) return { min: 0, max: 1 };
-
-  let min = Math.min(...values);
-  let max = Math.max(...values);
-  // 上下各留 5% 余量，避免折线贴边
-  const span = max - min;
-  const pad = span > 0 ? span * 0.15 : 1;
-  min = min - pad;
-  max = max + pad;
-  return { min, max };
-});
+const yAxisRange = computed<{ min: number; max: number }>(() =>
+  // 上下各留 15% 余量，避免折线贴边
+  computeYRange(
+    validPoints.value.map((p) => p.weightKg),
+    props.targetWeight,
+  ),
+);
 
 /**
  * 绘制折线图
@@ -129,14 +115,23 @@ function draw(): void {
   const plotW = plotRight - plotLeft;
   const plotH = plotBottom - plotTop;
 
-  const { min, max } = yRange.value;
+  const { min, max } = yAxisRange.value;
   const span = max - min > 0 ? max - min : 1;
 
   /** 数值 → Y 像素 */
-  const toY = (value: number): number => plotBottom - ((value - min) / span) * plotH;
-  /** 序号 → X 像素（单点居中） */
-  const toX = (index: number): number =>
-    points.length === 1 ? plotLeft + plotW / 2 : plotLeft + (index / (points.length - 1)) * plotW;
+  const toY = (value: number): number => yByValue(value, min, max, plotBottom, plotH);
+  /**
+   * 数据点 → X 像素
+   *
+   * ⚠️ 必须按【日期比例】定位，不能按序号等距排。
+   *    按序号排的话：12-01、12-02、12-20 三个点会被画成等距 →
+   *    "12-20"紧挨着"12-02"，图上看不出这 18 天的间隔 ——
+   *    而用户看体重曲线正是为了看【下降速度】。
+   *
+   * ⚠️ Date.parse('YYYY-MM-DD') 按 UTC 解析 —— 所有日期用同一种解析，
+   *    差值比例不受时区影响（不会差一天）。
+   */
+  const toX = (index: number): number => xByDate(points, index, plotLeft, plotW);
 
   // ===== 网格 + Y 轴刻度 =====
   const gridLines = 4;

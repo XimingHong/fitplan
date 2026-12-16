@@ -66,12 +66,12 @@ if [ "$rc" = "401" ]; then ok "无 token -> 401（不再落到默认用户）"; 
 
 echo
 echo "=== 3) 微信登录（dev 模式 code=dev:<openid>）==="
-R1=$(curl -s -m 20 -X POST "$B/api/auth/wechat" -H 'content-type: application/json' -d '{"code":"dev:${OID_A}"}')
+R1=$(curl -s -m 20 -X POST "$B/api/auth/wechat" -H 'content-type: application/json' -d "{\"code\":\"dev:${OID_A}\"}")
 T1=$(echo "$R1" | jget data.token)
 U1=$(echo "$R1" | jget data.userId)
 if [ -n "$T1" ]; then ok "用户A 登录成功（userId=$U1, token 长度 ${#T1}）"; else bad "用户A 登录失败: $R1"; fi
 
-R2=$(curl -s -m 20 -X POST "$B/api/auth/wechat" -H 'content-type: application/json' -d '{"code":"dev:${OID_B}"}')
+R2=$(curl -s -m 20 -X POST "$B/api/auth/wechat" -H 'content-type: application/json' -d "{\"code\":\"dev:${OID_B}\"}")
 T2=$(echo "$R2" | jget data.token)
 U2=$(echo "$R2" | jget data.userId)
 
@@ -79,7 +79,7 @@ if [ -n "$U1" ] && [ -n "$U2" ] && [ "$U1" != "$U2" ]; then ok "不同 openid ->
 
 echo
 echo "=== 4) 登录幂等：同一 openid 再登 -> 同一 user，新 token ==="
-R3=$(curl -s -m 20 -X POST "$B/api/auth/wechat" -H 'content-type: application/json' -d '{"code":"dev:${OID_A}"}')
+R3=$(curl -s -m 20 -X POST "$B/api/auth/wechat" -H 'content-type: application/json' -d "{\"code\":\"dev:${OID_A}\"}")
 U3=$(echo "$R3" | jget data.userId)
 T3=$(echo "$R3" | jget data.token)
 if [ -n "$U3" ] && [ "$U1" = "$U3" ]; then ok "同一 openid -> 同一 userId"; else bad "同一 openid 换成了不同 userId"; fi

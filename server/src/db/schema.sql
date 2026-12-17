@@ -180,7 +180,10 @@ CREATE TABLE IF NOT EXISTS user_exercise_pref (
   intensity        TEXT    NOT NULL DEFAULT 'moderate'
                    CHECK (intensity IN ('light','moderate','challenging')),
   preferred_time   TEXT    NOT NULL DEFAULT 'any'
-                   CHECK (preferred_time IN ('any','morning','evening')),
+                   CHECK (preferred_time IN ('any','morning','noon','afternoon','evening')),
+  -- 训练经验（用户自填）→ 决定难度上限的基础档
+  experience       TEXT    NOT NULL DEFAULT 'newcomer'
+                   CHECK (experience IN ('auto','newcomer','few_months','year_plus')),
   cardio_minutes   INTEGER NOT NULL DEFAULT 0 CHECK (cardio_minutes BETWEEN 0 AND 60),
   notes            TEXT,
   updated_at       TEXT    NOT NULL DEFAULT (datetime('now','localtime'))

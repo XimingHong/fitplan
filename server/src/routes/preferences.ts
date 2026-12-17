@@ -46,7 +46,8 @@ const PATTERN_KEYS = [
 
 const PREF_TYPES = ['strength', 'cardio', 'mobility', 'core', 'hiit', 'stretching'] as const;
 const INTENSITIES = ['light', 'moderate', 'challenging'] as const;
-const TIMES = ['any', 'morning', 'evening'] as const;
+const TIMES = ['any', 'morning', 'noon', 'afternoon', 'evening'] as const;
+const EXPERIENCES = ['auto', 'newcomer', 'few_months', 'year_plus'] as const;
 const SEVERITIES = ['mild', 'moderate', 'severe'] as const;
 const CONDITION_KEYS = [
   'knee',
@@ -69,6 +70,7 @@ const preferenceSchema = z.object({
   sessionMinutes: z.number().int().min(10).max(180).default(45),
   intensity: z.enum(INTENSITIES).default('moderate'),
   preferredTime: z.enum(TIMES).default('any'),
+  experience: z.enum(EXPERIENCES).default('auto'),
   cardioMinutes: z.number().int().min(0).max(60).default(0),
   notes: z.string().max(500).nullish(),
 });

@@ -7,6 +7,7 @@ import {
 } from '@fit/shared';
 import type { ExerciseRepo, PlanRepo } from '../repository/exerciseRepo.js';
 import type { Db } from '../db/connection.js';
+import { partsToFavor, partsToReduce, type ExercisePreference } from '@fit/shared';
 import { AppError } from '../lib/errors.js';
 
 /**
@@ -22,6 +23,10 @@ export interface PlanServiceDeps {
   planRepo: PlanRepo;
   /** 用于把"落库整段"包进事务 */
   db: Db;
+  /**
+   * 取用户的锻炼偏好（生成计划时用它调整难度/组数/部位配额）
+   */
+  getPreference?: (userId: number) => ExercisePreference;
   /**
    * 取当前最新的损伤记录时间戳（生成计划时记进快照，用于判断计划是否过期）
    *
@@ -70,12 +75,27 @@ export function createPlanService(deps: PlanServiceDeps) {
     // ⚠️ 运动损伤避让：约束比用户偏好更严 —— 编排器内部会取更严的那个
     const constraints = deps.getConstraints?.(input.userId) ?? [];
 
+    // ⚠️ 锻炼偏好必须真的传进去 —— 之前只是存下来，计划生成完全不看
+    const pref = deps.getPreference?.(input.userId);
+
     const ctx: PlanContext = {
       trainingFreq: input.trainingFreq,
       equipment: input.equipment,
       focus: input.focus,
       maxDifficulty,
       ...(constraints.length > 0 ? { constraints } : {}),
+      ...(pref
+        ? {
+            preference: {
+              experience: pref.experience,
+              intensity: pref.intensity,
+              preferredTime: pref.preferredTime,
+              sessionMinutes: pref.sessionMinutes,
+              favoredParts: partsToFavor(pref),
+              reducedParts: partsToReduce(pref),
+            },
+          }
+        : {}),
     };
 
     const plan = buildPlan(pool, ctx);

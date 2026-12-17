@@ -17,6 +17,13 @@ import {
   INJURY_DISCLAIMER,
 } from './conditions.js';
 import type { AvoidConstraint } from './conditions.js';
+import {
+  difficultyFromExperience,
+  resolveDifficultyLimit,
+  setsFromSessionMinutes,
+  warmupAdjustByTime,
+} from './preferences.js';
+import type { ExperienceLevel, IntensityPref, TimePref } from './preferences.js';
 
 export type Part =
   | 'chest'
@@ -409,6 +416,35 @@ export interface PlanContext {
    *   ③ 把难度上限压到约束要求的水平
    */
   constraints?: readonly AvoidConstraint[];
+
+  /**
+   * 用户的锻炼偏好（可选）
+   *
+   * ⚠️ 之前这些偏好只是"存下来"，计划生成完全不看它们 ——
+   *    用户选了"轻松"，计划里照样出现 advanced 动作。
+   *    现在偏好会真正影响：
+   *   ① 难度上限（强度偏好 + 时段，与损伤约束取最严）
+   *   ② 组数上限（单次训练时长偏好）
+   *   ③ 部位配额（喜欢的类型多给、不想练的类型少给）
+   *   ④ 热身时长（早上多 3 分钟）
+   */
+  preference?: PlanPreference;
+}
+
+/** 编排时用到的偏好子集（由 preferences.ts 的 ExercisePreference 转换而来） */
+export interface PlanPreference {
+  /** 训练经验（用户自填）→ 难度上限的基础档 */
+  experience: ExperienceLevel;
+  /** 强度偏好 → 难度上限 */
+  intensity: IntensityPref;
+  /** 训练时段 → 强度调整 + 热身时长 */
+  preferredTime: TimePref;
+  /** 单次训练时长（分钟）→ 组数上限 */
+  sessionMinutes: number;
+  /** 偏好的部位（多给配额） */
+  favoredParts: readonly Part[];
+  /** 要减少的部位（少给配额） */
+  reducedParts: readonly Part[];
 }
 
 /**
@@ -477,6 +513,8 @@ interface PickContext {
   maxDifficulty: Difficulty;
   /** 运动损伤避让约束 */
   constraints: readonly AvoidConstraint[];
+  /** 同一部位每天的动作数上限（可被锻炼偏好调整） */
+  quotaFor?: (part: Part) => number;
   /** 本天已选动作 */
   used: PlannedExercise[];
   /** 本天已用次数：part → 次数，subPart → 次数 */
@@ -492,7 +530,8 @@ function isDuplicate(ex: ExerciseSeed, ctx: PickContext): boolean {
 
 /** 同一部位是否已达配额 */
 function partQuotaReached(ex: ExerciseSeed, ctx: PickContext): boolean {
-  return (ctx.partCount.get(ex.part) ?? 0) >= PART_QUOTA[ex.part];
+  const quota = ctx.quotaFor ? ctx.quotaFor(ex.part) : PART_QUOTA[ex.part];
+  return (ctx.partCount.get(ex.part) ?? 0) >= quota;
 }
 
 /**
@@ -512,7 +551,11 @@ export function pickExercise(pattern: Pattern, part: Part, ctx: PickContext): Ex
     .filter((ex) => !partQuotaReached(ex, ctx))
     .filter((ex) => !isDuplicate(ex, ctx))
     .sort((a, b) => {
-      const d = DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[ctx.maxDifficulty];
+      // ⚠️ 优先选【难度接近上限】的动作，而不是永远挑最简单的那一个。
+      //    旧实现按难度升序 → 永远选最简单的 → 难度上限只用来"排除"，
+      //    而算法本来就偏好简单 → 上限形同虚设 →
+      //    「轻松」和「有挑战」生成的计划完全一样（用户会以为功能坏了）。
+      const d = DIFFICULTY_RANK[b.difficulty] - DIFFICULTY_RANK[a.difficulty];
       if (d !== 0) return d;
       return a.name.localeCompare(b.name);
     });
@@ -540,18 +583,55 @@ export function buildDay(
   const allowed = EQUIPMENT_ALLOWED[ctx.equipment];
   const constraints = ctx.constraints ?? [];
 
-  // ⚠️ 约束的难度上限比用户偏好更严 → 取更严的
+  // ⚠️ 难度上限有四个来源，取【最严】的：
+  //   ① 用户自填的训练经验（最优先 —— 比"体重记录最早哪天"准得多）
+  //   ② 体验推断的（ctx.maxDifficulty，体重记录推断，作为兜底）
+  //   ③ 运动损伤约束（difficultyLimit）
+  //   ④ 锻炼偏好的强度 + 时段
+  //   之前只算了 ②③，①④ 完全没用 → 用户选"轻松"但计划里照样是 advanced 动作。
   const limit = difficultyLimit(constraints);
-  const maxDifficulty: Difficulty =
+  let maxDifficulty: Difficulty =
     limit !== null && DIFFICULTY_RANK[limit] < DIFFICULTY_RANK[ctx.maxDifficulty]
       ? limit
       : ctx.maxDifficulty;
+  if (ctx.preference) {
+    const fromExperience = difficultyFromExperience(ctx.preference.experience, ctx.trainingFreq);
+    // ⚠️ 用户【自填】的经验要【取代】"体重记录推断"的那个，不能与之取更严 ——
+    //    否则一个练了三年、今天才开始记体重的用户会被锁死在 beginner，
+    //    「有挑战」这个选项永远没效果（用户会以为功能坏了）。
+    //    'auto'（用户没表态）→ 沿用体重记录的推断。
+    if (fromExperience !== null) {
+      maxDifficulty = fromExperience;
+    }
+  }
+  if (ctx.preference) {
+    maxDifficulty = resolveDifficultyLimit(
+      ctx.preference.intensity,
+      ctx.preference.preferredTime,
+      maxDifficulty,
+    );
+  }
+
+  // ⚠️ 组数上限：按单次训练时长偏好（避免"每次练 90 分钟"却排了 5 组大重量）
+  const maxSets = ctx.preference
+    ? setsFromSessionMinutes(ctx.preference.sessionMinutes)
+    : Number.POSITIVE_INFINITY;
+
+  // ⚠️ 部位配额调整：喜欢的部位多给一个，不想练的少给一个
+  const partQuotaFor = (part: Part): number => {
+    const base = PART_QUOTA[part];
+    let q = base;
+    if (ctx.preference?.favoredParts.includes(part)) q += 1;
+    if (ctx.preference?.reducedParts.includes(part)) q = Math.max(0, q - 1);
+    return q;
+  };
 
   const pickCtx: PickContext = {
     pool,
     allowed,
     maxDifficulty,
     constraints,
+    quotaFor: partQuotaFor,
     used: [],
     partCount: new Map(),
     subPartCount: new Map(),
@@ -583,13 +663,17 @@ export function buildDay(
       const { ex, note } = found;
       const preset = presets.find((p) => p.role === slot.role) ?? presets[presets.length - 1];
 
+      // ⚠️ 组数受【单次训练时长偏好】封顶 —— 练 30 分钟却排 5 组大重量不合理
+      const wantSets = preset?.sets ?? ex.sets;
+      const sets = Number.isFinite(maxSets) ? Math.min(wantSets, maxSets) : wantSets;
+
       exercises.push({
         name: ex.name,
         part: ex.part,
         pattern: ex.pattern,
         equipment: ex.equipment,
         role: slot.role,
-        sets: preset?.sets ?? ex.sets,
+        sets,
         reps: preset?.reps ?? ex.reps,
         restSec: preset?.restSec ?? ex.restSec,
         position: position++,
@@ -626,7 +710,10 @@ export function buildDay(
     name: template.name,
     focusParts: template.focusParts,
     exercises,
-    durationMin: estimateDurationMin({ exercises }),
+    // ⚠️ 热身时长：早上身体没热开 → 多 3 分钟
+    durationMin:
+      estimateDurationMin({ exercises }) +
+      (ctx.preference ? warmupAdjustByTime(ctx.preference.preferredTime) : 0),
     skipped,
     note: dayNote,
     restReason,
@@ -653,7 +740,8 @@ function buildGenericDay(
     .filter((ex) => DIFFICULTY_RANK[ex.difficulty] <= DIFFICULTY_RANK[pickCtx.maxDifficulty])
     .filter((ex) => !isDuplicate(ex, pickCtx))
     .sort((a, b) => {
-      const d = DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[b.difficulty];
+      // ⚠️ 与 pickExercise 一致：优先接近上限的难度（升序会永远选最简单的）
+      const d = DIFFICULTY_RANK[b.difficulty] - DIFFICULTY_RANK[a.difficulty];
       if (d !== 0) return d;
       return a.name.localeCompare(b.name);
     });
@@ -699,7 +787,8 @@ function resolveSlot(slot: TrainingSlot, ctx: PickContext): ResolvedSlot | null 
     .filter((ex) => !partQuotaReached(ex, ctx))
     .filter((ex) => !isDuplicate(ex, ctx))
     .sort((a, b) => {
-      const d = DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[b.difficulty];
+      // ⚠️ 与 pickExercise 一致：优先接近上限的难度（升序会永远选最简单的）
+      const d = DIFFICULTY_RANK[b.difficulty] - DIFFICULTY_RANK[a.difficulty];
       if (d !== 0) return d;
       return a.name.localeCompare(b.name);
     });
@@ -721,7 +810,8 @@ function resolveSlot(slot: TrainingSlot, ctx: PickContext): ResolvedSlot | null 
     .filter((ex) => !partQuotaReached(ex, ctx))
     .filter((ex) => !isDuplicate(ex, ctx))
     .sort((a, b) => {
-      const d = DIFFICULTY_RANK[a.difficulty] - DIFFICULTY_RANK[b.difficulty];
+      // ⚠️ 与 pickExercise 一致：优先接近上限的难度（升序会永远选最简单的）
+      const d = DIFFICULTY_RANK[b.difficulty] - DIFFICULTY_RANK[a.difficulty];
       if (d !== 0) return d;
       return a.name.localeCompare(b.name);
     });

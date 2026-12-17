@@ -37,6 +37,9 @@
     <!-- ===== 每次练多久 ===== -->
     <view class="card section">
       <text class="section-title">每次练多久</text>
+      <text class="section-hint">
+        用来给组数封顶 —— 练得短就少排几组，不会出现"练 30 分钟却排 5 组大重量"。
+      </text>
       <view class="chip-group">
         <view
           v-for="minutes in sessionOptions"
@@ -51,6 +54,33 @@
       <text class="unit-hint text-sub">分钟 / 次</text>
     </view>
 
+    <!-- ===== 训练经验 ===== -->
+    <view class="card section">
+      <text class="section-title">我练了多久</text>
+      <text class="section-hint">
+        用来决定计划里能用多难的动作。只有你自己知道 —— 这个 App 猜不出来。
+      </text>
+      <view class="radio-list">
+        <view
+          v-for="opt in EXPERIENCE_OPTIONS"
+          :key="opt.value"
+          class="radio-row"
+          @tap="form.experience = opt.value"
+        >
+          <view
+            class="radio-dot"
+            :class="{ 'radio-dot--on': form.experience === opt.value }"
+          ></view>
+          <view class="radio-body">
+            <text class="radio-text" :class="{ 'radio-text--on': form.experience === opt.value }">
+              {{ opt.label }}
+            </text>
+            <text class="radio-desc">{{ opt.desc }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
     <!-- ===== 强度 ===== -->
     <view class="card section">
       <text class="section-title">强度</text>
@@ -62,9 +92,13 @@
           @tap="form.intensity = opt.value"
         >
           <view class="radio-dot" :class="{ 'radio-dot--on': form.intensity === opt.value }"></view>
-          <text class="radio-text" :class="{ 'radio-text--on': form.intensity === opt.value }">
-            {{ opt.label }}
-          </text>
+          <view class="radio-body">
+            <text class="radio-text" :class="{ 'radio-text--on': form.intensity === opt.value }">
+              {{ opt.label }}
+            </text>
+            <!-- ⚠️ 强度必须给说明 —— 用户不知道"有挑战"意味着什么 -->
+            <text class="radio-desc">{{ opt.desc }}</text>
+          </view>
         </view>
       </view>
     </view>
@@ -137,6 +171,7 @@ import { onLoad } from '@dcloudio/uni-app';
 import {
   api,
   type ExercisePreference,
+  type ExperienceLevel,
   type IntensityPref,
   type PrefType,
   type TimePref,
@@ -164,18 +199,72 @@ const PREF_TYPE_OPTIONS: Array<{ label: string; value: PrefType }> = [
 /** 单次训练时长（单选，分钟） */
 const SESSION_MINUTE_OPTIONS = [30, 45, 60, 90];
 
-/** 强度（单选） */
-const INTENSITY_OPTIONS: Array<{ label: string; value: IntensityPref }> = [
-  { label: '轻松', value: 'light' },
-  { label: '中等', value: 'moderate' },
-  { label: '有挑战', value: 'challenging' },
+/**
+ * 训练经验（单选）
+ *
+ * ⚠️ 难度上限的基础档由它决定 —— 之前是从"最早体重记录距今天数"推断的，
+ *    那个只能反映"什么时候开始用这个 App"，反映不了"练了多久"。
+ */
+const EXPERIENCE_OPTIONS: Array<{ label: string; desc: string; value: ExperienceLevel }> = [
+  {
+    label: '不确定',
+    desc: '让 App 按你的记录自动判断（记体重满一年会当作有基础）',
+    value: 'auto',
+  },
+  {
+    label: '刚开始练',
+    desc: '不到 3 个月 —— 计划只用入门动作，先把动作学对',
+    value: 'newcomer',
+  },
+  {
+    label: '练了几个月',
+    desc: '3 个月到 1 年 —— 可以用中等难度动作',
+    value: 'few_months',
+  },
+  {
+    label: '练了一年以上的',
+    desc: '可以上大重量复合动作，进阶动作才会排进来',
+    value: 'year_plus',
+  },
 ];
 
-/** 训练时间（单选） */
-const TIME_OPTIONS: Array<{ label: string; value: TimePref }> = [
-  { label: '不挑', value: 'any' },
-  { label: '早上', value: 'morning' },
-  { label: '晚上', value: 'evening' },
+/**
+ * 强度（单选）
+ *
+ * ⚠️ 每档都要带【说明】—— 用户不知道"有挑战"具体是什么强度。
+ *    desc 说明的是这个强度会【怎么影响计划】，不是空泛的口号。
+ */
+const INTENSITY_OPTIONS: Array<{ label: string; desc: string; value: IntensityPref }> = [
+  {
+    label: '轻松',
+    desc: '只用入门难度动作，组数少、休息长，适合刚开始或恢复期',
+    value: 'light',
+  },
+  {
+    label: '中等',
+    desc: '标准训练量，动作难度适中，日常训练按这个来',
+    value: 'moderate',
+  },
+  {
+    label: '有挑战',
+    desc: '允许进阶难度动作，优先安排大重量复合动作，组间休息更久',
+    value: 'challenging',
+  },
+];
+
+/**
+ * 训练时间（单选）
+ *
+ * ⚠️ 5 档 —— 实际训练的人里，中午（午休/饭前）和下午（下班到傍晚）很常见，
+ *    只有"早上/晚上"两个选项会逼用户乱选。
+ * ⚠️ desc 说明的是这个时段会【怎么影响计划】（真生效，不是摆设）。
+ */
+const TIME_OPTIONS: Array<{ label: string; desc: string; value: TimePref }> = [
+  { label: '不挑时间', desc: '按你方便的来，计划不做额外调整', value: 'any' },
+  { label: '早上', desc: '身体没热开，热身会多安排 3 分钟', value: 'morning' },
+  { label: '中午', desc: '午休或饭前练，强度不做限制', value: 'noon' },
+  { label: '下午', desc: '下班到傍晚，一天里状态最好的时候', value: 'afternoon' },
+  { label: '晚上', desc: '临睡前练会避开高强度动作，不影响睡眠', value: 'evening' },
 ];
 
 // ===== 状态 =====
@@ -192,6 +281,7 @@ interface PreferenceForm {
   sessionMinutes: number;
   intensity: IntensityPref;
   preferredTime: TimePref;
+  experience: ExperienceLevel;
   cardioMinutes: number;
 }
 
@@ -201,6 +291,7 @@ const form = reactive<PreferenceForm>({
   sessionMinutes: 45,
   intensity: 'moderate',
   preferredTime: 'any',
+  experience: 'auto',
   cardioMinutes: 0,
 });
 
@@ -293,6 +384,7 @@ async function save(): Promise<void> {
       sessionMinutes: form.sessionMinutes,
       intensity: form.intensity,
       preferredTime: form.preferredTime,
+      experience: form.experience,
       cardioMinutes: cardio,
       notes: notes.length > 0 ? notes : null,
     };
@@ -394,6 +486,17 @@ async function save(): Promise<void> {
   border-color: $brand;
 }
 
+.radio-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.radio-desc {
+  font-size: $fs-xs;
+  color: $text-sub;
+  margin-top: 4rpx;
+  line-height: 1.5;
+}
 .radio-text {
   font-size: $fs-md;
   color: $text-sub;

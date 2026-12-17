@@ -173,11 +173,20 @@ export {
   PREF_TYPE_FOCUS,
   PREFERENCE_PRIVACY_NOTE,
   difficultyFromPreference,
+  difficultyFromIntensity,
+  difficultyFromExperience,
+  EXPERIENCE_LABEL,
+  difficultyAdjustByTime,
+  warmupAdjustByTime,
+  resolveDifficultyLimit,
   setsFromSessionMinutes,
   partsToReduce,
   partsToFavor,
   type PrefType,
+  type ExperienceLevel,
   type IntensityPref,
   type TimePref,
   type ExercisePreference,
 } from './calc/preferences.js';
+
+export type { PlanPreference } from './calc/training.js';

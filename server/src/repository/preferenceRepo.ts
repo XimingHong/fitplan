@@ -3,6 +3,7 @@ import type {
   ConditionKey,
   ConditionSeverity,
   ExercisePreference,
+  ExperienceLevel,
   IntensityPref,
   Part,
   Pattern,
@@ -25,6 +26,7 @@ export interface PrefRow {
   session_minutes: number;
   intensity: string;
   preferred_time: string;
+  experience: string;
   cardio_minutes: number;
   notes: string | null;
   updated_at: string;
@@ -71,6 +73,7 @@ export function createPreferenceRepo(db: Db) {
         sessionMinutes: 45,
         intensity: 'moderate',
         preferredTime: 'any',
+        experience: 'auto',
         cardioMinutes: 0,
       };
     }
@@ -80,6 +83,7 @@ export function createPreferenceRepo(db: Db) {
       sessionMinutes: row.session_minutes,
       intensity: row.intensity as IntensityPref,
       preferredTime: row.preferred_time as TimePref,
+      experience: (row.experience ?? 'auto') as ExperienceLevel,
       cardioMinutes: row.cardio_minutes,
       ...(row.notes !== null ? { notes: row.notes } : {}),
     };
@@ -90,10 +94,10 @@ export function createPreferenceRepo(db: Db) {
     db.prepare(
       `INSERT INTO user_exercise_pref (
          user_id, preferred_types, avoid_types, session_minutes,
-         intensity, preferred_time, cardio_minutes, notes, updated_at
+         intensity, preferred_time, experience, cardio_minutes, notes, updated_at
        ) VALUES (
          @user_id, @preferred_types, @avoid_types, @session_minutes,
-         @intensity, @preferred_time, @cardio_minutes, @notes,
+         @intensity, @preferred_time, @experience, @cardio_minutes, @notes,
          datetime('now','localtime')
        )
        ON CONFLICT(user_id) DO UPDATE SET
@@ -102,6 +106,7 @@ export function createPreferenceRepo(db: Db) {
          session_minutes = excluded.session_minutes,
          intensity       = excluded.intensity,
          preferred_time  = excluded.preferred_time,
+         experience      = excluded.experience,
          cardio_minutes  = excluded.cardio_minutes,
          notes           = excluded.notes,
          updated_at      = datetime('now','localtime')`,
@@ -112,6 +117,9 @@ export function createPreferenceRepo(db: Db) {
       session_minutes: pref.sessionMinutes,
       intensity: pref.intensity,
       preferred_time: pref.preferredTime,
+      // ⚠️ 这个参数之前漏了 —— SQL 里有 @experience 但参数对象里没有
+      //    → better-sqlite3 报 "Missing named parameter" → 保存偏好直接 500
+      experience: pref.experience,
       cardio_minutes: pref.cardioMinutes,
       notes: pref.notes ?? null,
     });

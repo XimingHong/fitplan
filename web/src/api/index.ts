@@ -220,7 +220,8 @@ export interface AdviceResult {
 /** 锻炼偏好 */
 export type PrefType = 'strength' | 'cardio' | 'mobility' | 'core' | 'hiit' | 'stretching';
 export type IntensityPref = 'light' | 'moderate' | 'challenging';
-export type TimePref = 'any' | 'morning' | 'evening';
+export type TimePref = 'any' | 'morning' | 'noon' | 'afternoon' | 'evening';
+export type ExperienceLevel = 'auto' | 'newcomer' | 'few_months' | 'year_plus';
 
 export interface ExercisePreference {
   preferredTypes: PrefType[];
@@ -228,6 +229,7 @@ export interface ExercisePreference {
   sessionMinutes: number;
   intensity: IntensityPref;
   preferredTime: TimePref;
+  experience: ExperienceLevel;
   cardioMinutes: number;
   notes?: string | null;
 }

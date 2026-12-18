@@ -44,3 +44,7 @@ Thumbs.db
 # uni-app
 .hbuilderx/
 unpackage/dist/
+
+# 微信开发者工具在仓库根目录误导入项目时生成的
+#（那个目录没有 app.json，真机调试会报 "app.json is not found in the project root directory"）
+/project.config.json

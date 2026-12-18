@@ -120,9 +120,16 @@ ADVICE_SOURCE=llm    # LLM 写文案；LLM 挂了会自动降级回 rule
 ### 6. 小程序：跑在微信开发者工具里
 
 ```bash
-bash scripts/open-mp.sh        # 构建 + 校验 + 打开开发者工具
+bash scripts/build-mp.sh       # 构建 + 自动探测局域网 IP + 打开开发者工具（真机调试用这个）
 bash scripts/check-mp.sh       # 只做产物验收（9 项，不需要 GUI）
 ```
+
+> ⚠️ **真机调试必须用 `build-mp.sh`**，它会把 API 地址设成电脑的局域网 IP。
+> 默认的 `http://127.0.0.1:3000` 只在**开发者工具的模拟器**里有效（模拟器跑在电脑上）；
+> 真机上 `127.0.0.1` 指的是**手机自己**，会报"网络连接有问题"。
+
+> ⚠️ **导入的项目目录必须是 `web/dist/build/mp-weixin`**（那里才有 app.json）。
+> 误导入仓库根目录会报 `app.json: app.json is not found in the project root directory`。
 
 **首次使用需要你做两件事**（都是一次性的）：
 

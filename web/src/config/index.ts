@@ -39,7 +39,11 @@ const env: ImportMetaEnv = import.meta.env;
  */
 const DEFAULT_API_BASE = ((): string => {
   // #ifdef MP-WEIXIN
-  return 'http://127.0.0.1:3000';
+  // ⚠️ 小程序的 wx.request 不接受相对 URL —— 必须是完整域名
+  // ⚠️ 默认的 127.0.0.1 只在【开发者工具模拟器】里有效（模拟器跑在电脑上）；
+  //    真机调试时 127.0.0.1 指的是【手机自己】，连不上电脑。
+  //    真机调试请用 `bash scripts/build-mp.sh` 构建 —— 它会自动探测电脑的局域网 IP。
+  return env.VITE_API_BASE || 'http://127.0.0.1:3000';
   // #endif
   // #ifndef MP-WEIXIN
   return '';

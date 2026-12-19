@@ -1,4 +1,4 @@
-import { apiUrl } from '@/config';
+import { config } from '@/config';
 import { ensureLogin, getToken } from '@/utils/auth';
 
 /**
@@ -64,14 +64,79 @@ function notify(message: string): void {
   void uni.showToast({ title: message, icon: 'none', duration: 2500 });
 }
 
+/**
+ * 已探测到的可用 base（探测一次就记住，之后不再试）
+ */
+let activeBase: string | null = null;
+let probing: Promise<string> | null = null;
+
+/**
+ * 探测哪个 API 地址能用
+ *
+ * ⚠️ 为什么要探测 —— 真机调试时电脑换 WiFi，IP 就变了，产物里写死的地址失效，
+ *    手机上表现为"网络连接有问题"，但后端明明是好的。
+ *    候选里还有 mDNS 主机名（<名字>.local），跨网络不变，最稳。
+ */
+async function resolveBase(): Promise<string> {
+  if (activeBase !== null) return activeBase;
+  if (probing) return probing;
+
+  const candidates = config.apiCandidates;
+  // H5 同源：没有候选，直接用同源
+  if (candidates.length === 0) {
+    activeBase = '';
+    return activeBase;
+  }
+
+  probing = (async (): Promise<string> => {
+    for (const base of candidates) {
+      try {
+        const ok = await new Promise<boolean>((resolve) => {
+          void uni.request({
+            url: `${base}/api/health`,
+            method: 'GET',
+            timeout: 3000,
+            success: (r) => resolve(r.statusCode >= 200 && r.statusCode < 400),
+            fail: () => resolve(false),
+          });
+        });
+        if (ok) {
+          activeBase = base;
+          return activeBase;
+        }
+      } catch {
+        // 试下一个
+      }
+    }
+    // 全都不通 → 用第一个（报错信息至少指向它）
+    activeBase = candidates[0] ?? '';
+    return activeBase;
+  })();
+
+  try {
+    return await probing;
+  } finally {
+    probing = null;
+  }
+}
+
+/** 拼接完整 URL（用探测到的 base） */
+export async function requestUrl(path: string): Promise<string> {
+  const base = await resolveBase();
+  if (/^https?:\/\//i.test(path)) return path;
+  const p = path.startsWith('/') ? path : `/${path}`;
+  return `${base}${p}`;
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', data, timeout = 20000, showError = true } = options;
 
   try {
+    const url = await requestUrl(path);
     const res = await new Promise<{ statusCode: number; data: unknown }>((resolve, reject) => {
       // ⚠️ uni.request 返回 RequestTask（thenable），不 await 会被 no-floating-promises 拦下
       void uni.request({
-        url: apiUrl(path),
+        url,
         // ⚠️ 类型里没有 PATCH，运行时支持 —— 这里绕一下类型
         method: method as 'GET' | 'POST' | 'PUT' | 'DELETE',
         data: data as Record<string, unknown>,

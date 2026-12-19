@@ -97,6 +97,8 @@
             </view>
           </picker>
         </view>
+        <!-- ⚠️ 说明必须显示：这个值直接决定 TDEE 和目标热量，选错热量目标就全错了 -->
+        <text v-if="activityDesc" class="field-hint">{{ activityDesc }}</text>
       </view>
 
       <!-- 每周训练次数 -->
@@ -291,13 +293,44 @@ const GOAL_OPTIONS: Array<{ label: string; value: Goal }> = [
   { label: '增肌', value: 'bulk' },
 ];
 
-const ACTIVITY_OPTIONS: Array<{ label: string; value: ActivityLevel }> = [
-  { label: '久坐', value: 'sedentary' },
-  { label: '轻度活动', value: 'light' },
-  { label: '中度活动', value: 'moderate' },
-  { label: '高强度活动', value: 'high' },
-  { label: '专业运动', value: 'athlete' },
+/**
+ * 活动水平
+ *
+ * ⚠️ 必须给说明 —— 用户分不清"轻度活动"和"中度活动"到底差多少，
+ *    而这个值直接决定 TDEE 和目标热量（选错了热量目标就全错了）。
+ */
+const ACTIVITY_OPTIONS: Array<{ label: string; desc: string; value: ActivityLevel }> = [
+  {
+    label: '久坐',
+    desc: '几乎不运动，日常以坐着为主（办公室、久坐工作）',
+    value: 'sedentary',
+  },
+  {
+    label: '轻度活动',
+    desc: '每周动一两次，比如散步、做点家务',
+    value: 'light',
+  },
+  {
+    label: '中度活动',
+    desc: '每周规律训练 3 次左右，这是最常见的档位',
+    value: 'moderate',
+  },
+  {
+    label: '高强度活动',
+    desc: '每周训练 4–5 次，体力活或高量训练',
+    value: 'high',
+  },
+  {
+    label: '专业运动',
+    desc: '每天训练或体力劳动为主（运动员、教练）',
+    value: 'athlete',
+  },
 ];
+
+/** 当前活动水平的说明（picker 下方展示） */
+const activityDesc = computed(
+  () => ACTIVITY_OPTIONS.find((o) => o.value === form.activityLevel)?.desc ?? '',
+);
 
 const EQUIPMENT_OPTIONS: Array<{ label: string; value: Equipment }> = [
   { label: '家里', value: 'home' },
@@ -859,6 +892,14 @@ function closeDisclaimer(): void {
 }
 
 /* ===== picker ===== */
+.field-hint {
+  display: block;
+  font-size: $fs-xs;
+  color: $text-sub;
+  line-height: 1.5;
+  margin-top: 8rpx;
+}
+
 .picker-value {
   display: flex;
   align-items: center;

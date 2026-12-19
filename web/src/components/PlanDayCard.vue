@@ -24,6 +24,10 @@
               <text v-if="ex.weightKg !== null" class="ex-weight">· {{ ex.weightKg }}kg</text>
             </text>
           </view>
+          <!-- 编辑按钮（比 ▸ 箭头更明确）—— 不触发展开要领 -->
+          <view class="ex-edit" @tap.stop="emitEdit(ex)">
+            <text class="ex-edit-text">编辑</text>
+          </view>
           <text class="ex-arrow" :class="{ 'ex-arrow--open': expandedIndex === index }">▸</text>
         </view>
 
@@ -40,7 +44,12 @@
     </view>
 
     <!-- 空状态 -->
-    <view v-else class="ex-empty text-sub">这一天还没有安排动作</view>
+    <view v-else class="ex-empty text-sub">这天还没有动作，加一个吧</view>
+
+    <!-- 添加动作 -->
+    <view class="add-btn" @tap="emitAdd">
+      <text class="add-btn-text">＋ 添加动作</text>
+    </view>
   </view>
 </template>
 
@@ -52,11 +61,19 @@ import type { PlannedDay, PlannedExercise } from '@/api';
  * 训练日卡片
  *
  * 展示一天的所有动作（组数/次数/组间休息），要领可点击展开。
+ * ⚠️ 点动作行 = 展开要领；点「编辑」= 打开编辑弹层（两者互不影响）。
  */
 
 const props = defineProps<{
   /** 训练日 */
   day: PlannedDay;
+}>();
+
+const emit = defineEmits<{
+  /** 点「编辑」—— 父页面打开编辑弹层 */
+  (e: 'edit-exercise', payload: { dayId: number; exercise: PlannedExercise }): void;
+  /** 点「添加动作」—— 父页面打开添加弹层 */
+  (e: 'add-exercise', payload: { dayId: number }): void;
 }>();
 
 /** 当前展开要领的动作序号（-1 = 都收起） */
@@ -91,6 +108,16 @@ const focusText = computed(() => props.day.focusParts.map((p) => PART_LABELS[p] 
 /** 展开/收起某个动作的要领 */
 function toggleKeyPoints(index: number): void {
   expandedIndex.value = expandedIndex.value === index ? -1 : index;
+}
+
+/** 点「编辑」—— 把 dayId 一起抛出去，父页面才知道改的是哪一天 */
+function emitEdit(ex: PlannedExercise): void {
+  emit('edit-exercise', { dayId: props.day.dayId, exercise: ex });
+}
+
+/** 点「添加动作」 */
+function emitAdd(): void {
+  emit('add-exercise', { dayId: props.day.dayId });
 }
 
 /**
@@ -224,6 +251,23 @@ function keyPointsOf(ex: PlannedExercise): string[] {
   transform: rotate(90deg);
 }
 
+/* ===== 编辑按钮 ===== */
+.ex-edit {
+  flex-shrink: 0;
+  height: 48rpx;
+  padding: 0 $sp-2;
+  border-radius: $r-sm;
+  border: 1px solid $border;
+  background: $bg;
+  display: flex;
+  align-items: center;
+}
+
+.ex-edit-text {
+  font-size: $fs-xs;
+  color: $brand;
+}
+
 .key-points {
   margin-top: $sp-2;
   padding: $sp-3;
@@ -248,5 +292,21 @@ function keyPointsOf(ex: PlannedExercise): string[] {
   font-size: $fs-sm;
   padding: $sp-4 0;
   text-align: center;
+}
+
+/* ===== 添加动作 ===== */
+.add-btn {
+  margin-top: $sp-3;
+  height: 72rpx;
+  border-radius: $r-sm;
+  border: 1px dashed $brand;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.add-btn-text {
+  font-size: $fs-sm;
+  color: $brand;
 }
 </style>

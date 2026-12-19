@@ -15,6 +15,10 @@ interface ImportMetaEnv {
   /** vite proxy 的后端地址（仅开发期用） */
   readonly VITE_API_PROXY_TARGET?: string;
   readonly VITE_APP_ENV?: 'dev' | 'prod';
+  /** 电脑的 mDNS 主机名（不含 .local）—— 真机调试时跨网络不变 */
+  readonly VITE_API_HOST?: string;
+  /** 后端端口 */
+  readonly VITE_API_PORT?: string;
 }
 
 interface ImportMeta {

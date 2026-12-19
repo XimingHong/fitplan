@@ -48,3 +48,6 @@ unpackage/dist/
 # 微信开发者工具在仓库根目录误导入项目时生成的
 #（那个目录没有 app.json，真机调试会报 "app.json is not found in the project root directory"）
 /project.config.json
+
+# 真机调试用的临时二维码（会话产物，不入库）
+web/src/static/mp-qr.png

@@ -46,6 +46,8 @@ export async function registerPlanRoutes(
     if (!plan) return ok(null);
 
     const days = repos.plan.listDays(ownerId, plan.id).map((day) => ({
+      // ⚠️ 带上 dayId —— 前端改/删/加动作时要拿它定位"那一天"
+      dayId: day.id,
       dayIndex: day.day_index,
       name: day.name,
       focusParts: JSON.parse(day.focus_parts) as string[],
@@ -156,6 +158,146 @@ export async function registerPlanRoutes(
   });
 
   /** 饮食计划（读当日已生成的；没有就现场算） */
+  // ===== 用户手动编辑训练计划 =====
+
+  /**
+   * 改某一天里的某个动作
+   *
+   * ⚠️ 支持换动作（传 exerciseId）—— 换的动作必须真实存在。
+   *    改完不动 TDEE —— 组数/次数变了，热身时长和训练消耗会变，
+   *    但用户手动改的意图优先，节奏不该被算法改回去。
+   */
+  app.patch('/api/plan/training/:dayId/exercises/:exerciseId', async (request) => {
+    const ownerId = requireOwnerId(request);
+    const params = z
+      .object({
+        dayId: z.coerce.number().int().positive(),
+        exerciseId: z.coerce.number().int().positive(),
+      })
+      .parse(request.params);
+    const body = z
+      .object({
+        /** 换动作：目标动作 id */
+        exerciseId: z.number().int().positive().optional(),
+        sets: z.number().int().min(1).max(10).optional(),
+        reps: z.string().min(1).max(20).optional(),
+        restSec: z.number().int().min(0).max(600).optional(),
+        weightKg: z.number().min(0).max(500).nullish(),
+      })
+      .parse(request.body);
+
+    // 换动作时先确认新动作存在
+    if (body.exerciseId !== undefined) {
+      if (!repos.exercise.findById(body.exerciseId)) {
+        throw AppError.validation('要换成的动作不存在');
+      }
+    }
+
+    // ⚠️ 局部变量不能叫 ok —— 会遮蔽导入的 ok() 响应包装函数
+    const updated = repos.plan.updateDayExercise(ownerId, params.dayId, params.exerciseId, {
+      ...(body.exerciseId !== undefined ? { exerciseId: body.exerciseId } : {}),
+      ...(body.sets !== undefined ? { sets: body.sets } : {}),
+      ...(body.reps !== undefined ? { reps: body.reps } : {}),
+      ...(body.restSec !== undefined ? { restSec: body.restSec } : {}),
+      ...(body.weightKg !== undefined ? { weightKg: body.weightKg } : {}),
+    });
+    if (!updated) throw AppError.notFound('这个动作不在你当前的训练计划里');
+
+    return ok({ updated: true });
+  });
+
+  /** 从某一天里删掉一个动作 */
+  app.delete('/api/plan/training/:dayId/exercises/:exerciseId', async (request) => {
+    const ownerId = requireOwnerId(request);
+    const params = z
+      .object({
+        dayId: z.coerce.number().int().positive(),
+        exerciseId: z.coerce.number().int().positive(),
+      })
+      .parse(request.params);
+    const removed = repos.plan.removeDayExercise(ownerId, params.dayId, params.exerciseId);
+    if (!removed) throw AppError.notFound('这个动作不在你当前的训练计划里');
+    return ok({ removed: true });
+  });
+
+  /** 给某一天添加一个动作 */
+  app.post('/api/plan/training/:dayId/exercises', async (request, reply) => {
+    const ownerId = requireOwnerId(request);
+    const params = z.object({ dayId: z.coerce.number().int().positive() }).parse(request.params);
+    const body = z
+      .object({
+        exerciseId: z.number().int().positive(),
+        position: z.number().int().min(0).optional(),
+        sets: z.number().int().min(1).max(10).default(3),
+        reps: z.string().min(1).max(20).default('8-12'),
+        restSec: z.number().int().min(0).max(600).default(90),
+      })
+      .parse(request.body);
+
+    // 确认这天属于当前用户（子表的归属靠父表链推导）
+    const plan = repos.plan.findActive(ownerId);
+    if (!plan) throw AppError.notFound('还没有训练计划');
+    const days = repos.plan.listDays(ownerId, plan.id);
+    if (!days.some((d) => d.id === params.dayId)) {
+      throw AppError.notFound('训练日不存在');
+    }
+
+    const ex = repos.exercise.findById(body.exerciseId);
+    if (!ex) throw AppError.validation('动作不存在');
+
+    const current = repos.plan.listDayExercises(ownerId, params.dayId);
+    const position = body.position ?? current.length;
+
+    repos.plan.addDayExercise(params.dayId, {
+      exerciseId: body.exerciseId,
+      position,
+      sets: body.sets,
+      reps: body.reps,
+      restSec: body.restSec,
+      weightKg: null,
+      keyPoints: parseKeyPoints(ex.key_points),
+      isCustom: true, // 用户自己加的 → 标成 custom，重新生成计划时会被覆盖
+    });
+
+    return reply.status(201).send(ok({ added: true }));
+  });
+
+  /** 换动作的候选：同部位 + 同 pattern 的其他动作 */
+  app.get('/api/plan/training/:dayId/exercises/:exerciseId/alternatives', async (request) => {
+    const ownerId = requireOwnerId(request);
+    const params = z
+      .object({
+        dayId: z.coerce.number().int().positive(),
+        exerciseId: z.coerce.number().int().positive(),
+      })
+      .parse(request.params);
+
+    const current = repos.plan
+      .listDayExercises(ownerId, params.dayId)
+      .find((e) => e.id === params.exerciseId);
+    if (!current) throw AppError.notFound('这个动作不在你当前的训练计划里');
+
+    // ⚠️ 同部位 + 同模式优先（换动作不能改变训练日的重点）
+    //    器械允许的候选也带上（家里没杠铃的可以换哑铃版）
+    const part = current.exercise_part;
+    const items = repos.exercise
+      .search(part ? { part, limit: 60 } : { limit: 60 })
+      .filter((e) => e.id !== current.exercise_id)
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        part: e.part,
+        pattern: e.pattern,
+        equipment: e.equipment,
+        difficulty: e.difficulty,
+        // 同部位同模式 = 最合适的替换
+        best: e.pattern === current.exercise_pattern,
+      }))
+      .sort((a, b) => Number(b.best) - Number(a.best) || a.name.localeCompare(b.name));
+
+    return ok({ items });
+  });
+
   app.get('/api/plan/diet', async (request) => {
     const ownerId = requireOwnerId(request);
     const view = profileService.get(ownerId);
@@ -212,4 +354,18 @@ function parseJsonArray(raw: string | null): unknown[] {
   } catch {
     return [];
   }
+}
+
+/** 动作要领（DB 里是 JSON 文本） */
+function parseKeyPoints(raw: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const items = parsed.filter((x): x is string => typeof x === 'string');
+      return items.length > 0 ? items.join('；') : null;
+    }
+  } catch {
+    // 脏数据就当没有
+  }
+  return null;
 }

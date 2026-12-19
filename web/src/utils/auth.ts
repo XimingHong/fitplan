@@ -1,4 +1,4 @@
-import { apiUrl } from '@/config';
+import { requestUrl } from '@/api/request';
 
 /**
  * 小程序登录（微信）
@@ -102,7 +102,7 @@ export async function ensureLogin(force = false): Promise<LoginInfo | null> {
   try {
     const code = await wxLoginCode();
     const res = await uni.request({
-      url: apiUrl('/api/auth/wechat'),
+      url: await requestUrl('/api/auth/wechat'),
       method: 'POST',
       data: { code },
       header: { 'content-type': 'application/json' },
@@ -135,7 +135,7 @@ export async function logout(): Promise<void> {
   if (token) {
     try {
       await uni.request({
-        url: apiUrl('/api/auth/logout'),
+        url: await requestUrl('/api/auth/logout'),
         method: 'POST',
         header: { authorization: `Bearer ${token}` },
       });

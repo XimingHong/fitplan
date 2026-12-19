@@ -313,6 +313,96 @@ export function createPlanRepo(db: Db) {
     });
   };
 
+  /**
+   * 改某一天里的某个动作（用户手动编辑训练计划）
+   *
+   * ⚠️ 归属校验走 JOIN 父表链（training_day → training_plan），不能只按 day_id 改 ——
+   *    否则改到别人的计划上。
+   *
+   * @param exerciseId 要换成的动作 id（换动作时传；不传表示只改组数/次数/重量）
+   */
+  const updateDayExercise = (
+    userId: number,
+    dayId: number,
+    exerciseId: number,
+    patch: {
+      exerciseId?: number;
+      sets?: number;
+      reps?: string;
+      restSec?: number;
+      weightKg?: number | null;
+    },
+  ): boolean => {
+    // 先确认这个动作确实属于【这个用户的】这一天
+    const exists = db
+      .prepare(
+        `SELECT tde.id FROM training_day_exercise tde
+         JOIN training_day td ON td.id = tde.day_id
+         JOIN training_plan tp ON tp.id = td.plan_id
+         WHERE tp.user_id = ? AND td.id = ? AND tde.id = ?`,
+      )
+      .get(userId, dayId, exerciseId) as { id: number } | undefined;
+    if (!exists) return false;
+
+    const fields: string[] = [];
+    const params: Record<string, unknown> = { id: exerciseId };
+    if (patch.exerciseId !== undefined) {
+      fields.push('exercise_id = @exercise_id');
+      params['exercise_id'] = patch.exerciseId;
+    }
+    if (patch.sets !== undefined) {
+      fields.push('sets = @sets');
+      params['sets'] = patch.sets;
+    }
+    if (patch.reps !== undefined) {
+      fields.push('reps = @reps');
+      params['reps'] = patch.reps;
+    }
+    if (patch.restSec !== undefined) {
+      fields.push('rest_sec = @rest_sec');
+      params['rest_sec'] = patch.restSec;
+    }
+    if (patch.weightKg !== undefined) {
+      fields.push('weight_kg = @weight_kg');
+      params['weight_kg'] = patch.weightKg;
+    }
+    if (fields.length === 0) return false;
+
+    db.prepare(`UPDATE training_day_exercise SET ${fields.join(', ')} WHERE id = @id`).run(params);
+    return true;
+  };
+
+  /** 从某一天里删掉一个动作，并把后面的 position 往前挪（保持连续） */
+  const removeDayExercise = (userId: number, dayId: number, exerciseId: number): boolean => {
+    const exists = db
+      .prepare(
+        `SELECT tde.id, tde.position FROM training_day_exercise tde
+         JOIN training_day td ON td.id = tde.day_id
+         JOIN training_plan tp ON tp.id = td.plan_id
+         WHERE tp.user_id = ? AND td.id = ? AND tde.id = ?`,
+      )
+      .get(userId, dayId, exerciseId) as { id: number; position: number } | undefined;
+    if (!exists) return false;
+
+    const run = db.transaction(() => {
+      db.prepare('DELETE FROM training_day_exercise WHERE id = ?').run(exerciseId);
+      // ⚠️ position 要重排 —— 有洞的话后续"按 position 取下一个"会错
+      const rest = db
+        .prepare(
+          'SELECT id FROM training_day_exercise WHERE day_id = ? AND position > ? ORDER BY position',
+        )
+        .all(dayId, exists.position) as Array<{ id: number }>;
+      const upd = db.prepare('UPDATE training_day_exercise SET position = ? WHERE id = ?');
+      let pos = exists.position;
+      for (const row of rest) {
+        upd.run(pos, row.id);
+        pos += 1;
+      }
+    });
+    run();
+    return true;
+  };
+
   /** 逐组记录（workout_set） */
   // eslint-disable-next-line fitplan/require-user-id-first-param -- 子表写入：归属由父行 workout_log 决定
   const addWorkoutSet = (
@@ -376,6 +466,8 @@ export function createPlanRepo(db: Db) {
     createDay,
     listDayExercises,
     addDayExercise,
+    updateDayExercise,
+    removeDayExercise,
     addWorkoutSet,
     listSetHistory,
   };

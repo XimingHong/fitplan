@@ -72,6 +72,8 @@ export interface PlannedExercise {
 }
 
 export interface PlannedDay {
+  /** 训练日主键（training_day.id）—— 改/删/加动作都要用它定位"那一天" */
+  dayId: number;
   dayIndex: number;
   name: string;
   focusParts: string[];
@@ -315,6 +317,46 @@ export const api = {
         targetCarbsG: number;
         targetFatG: number;
       }>('/api/plan/diet'),
+    /** 改某个动作（换动作/改组数/次数/休息/重量） */
+    editExercise: (
+      dayId: number,
+      exerciseId: number,
+      body: {
+        exerciseId?: number;
+        sets?: number;
+        reps?: string;
+        restSec?: number;
+        weightKg?: number | null;
+      },
+    ) =>
+      http.patch<{ updated: boolean }>(`/api/plan/training/${dayId}/exercises/${exerciseId}`, body),
+    /** 删掉某个动作 */
+    removeExercise: (dayId: number, exerciseId: number) =>
+      http.delete<{ removed: boolean }>(`/api/plan/training/${dayId}/exercises/${exerciseId}`),
+    /** 给某一天加动作 */
+    addExercise: (
+      dayId: number,
+      body: {
+        exerciseId: number;
+        position?: number;
+        sets?: number;
+        reps?: string;
+        restSec?: number;
+      },
+    ) => http.post<{ added: boolean }>(`/api/plan/training/${dayId}/exercises`, body),
+    /** 换动作的候选（同部位优先） */
+    exerciseAlternatives: (dayId: number, exerciseId: number) =>
+      http.get<{
+        items: Array<{
+          id: number;
+          name: string;
+          part: string;
+          pattern: string;
+          equipment: string;
+          difficulty: string;
+          best: boolean;
+        }>;
+      }>(`/api/plan/training/${dayId}/exercises/${exerciseId}/alternatives`),
     exercises: (params: { part?: string; equipment?: string; q?: string; limit?: number }) => {
       const qs = Object.entries(params)
         .filter(([, v]) => v !== undefined && v !== '')

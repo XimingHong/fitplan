@@ -55,7 +55,13 @@
 
       <!-- 训练日列表 -->
       <view v-if="plan && plan.days.length > 0" class="day-list">
-        <PlanDayCard v-for="day in plan.days" :key="day.dayIndex" :day="day" />
+        <PlanDayCard
+          v-for="day in plan.days"
+          :key="day.dayIndex"
+          :day="day"
+          @edit-exercise="openEditSheet"
+          @add-exercise="openAddSheet"
+        />
       </view>
 
       <!-- 免责声明（始终展示） -->
@@ -138,16 +144,67 @@
         </text>
       </view>
     </view>
+
+    <!-- ===== 编辑动作弹层 ===== -->
+    <ExerciseEditSheet
+      :visible="editVisible"
+      :day="editDay"
+      :exercise="editExercise"
+      @close="closeEditSheet"
+      @saved="onPlanChanged"
+    />
+
+    <!-- ===== 添加动作弹层 ===== -->
+    <view v-if="addVisible" class="mask" @tap="closeAddSheet">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-title">给{{ addDay ? addDay.name : '' }}加动作</text>
+          <text class="sheet-close" @tap="closeAddSheet">取消</text>
+        </view>
+
+        <text v-if="addHint" class="sheet-hint">{{ addHint }}</text>
+
+        <scroll-view class="sheet-list" scroll-y>
+          <view v-if="addLoading" class="sheet-empty">加载中…</view>
+          <view v-else-if="addCandidates.length === 0" class="sheet-empty">
+            没有找到可添加的动作
+          </view>
+          <view
+            v-for="c in addCandidates"
+            :key="c.id"
+            class="cand-item"
+            :class="{ 'cand-item--disabled': c.exists }"
+            @tap="addCandidate(c)"
+          >
+            <view class="cand-main">
+              <text class="cand-name">{{ c.name }}</text>
+              <text class="cand-meta">
+                {{ partLabel(c.part) }} · {{ c.equipment }} · {{ c.difficulty }}
+              </text>
+            </view>
+            <!-- ⚠️ 已经在这一天里的动作不能重复添加 -->
+            <text v-if="c.exists" class="cand-exists">已添加</text>
+          </view>
+        </scroll-view>
+
+        <view class="sheet-actions">
+          <view class="btn-ghost" @tap="closeAddSheet">
+            <text class="btn-text">取消</text>
+          </view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
-import { api, type TrainingPlanView } from '@/api';
+import { api, type PlannedDay, type PlannedExercise, type TrainingPlanView } from '@/api';
 import { SLOT_RATIO } from '@fit/shared';
 import type { Equipment, Focus, Goal } from '@fit/shared';
 import PlanDayCard from '@/components/PlanDayCard.vue';
+import ExerciseEditSheet from '@/components/ExerciseEditSheet.vue';
 
 /**
  * 计划页
@@ -337,6 +394,183 @@ onShow(() => {
   void loadTrainingPlan();
   void loadDietPlan();
 });
+
+// ===== 手动编辑训练计划 =====
+
+/** 编辑弹层是否显示 */
+const editVisible = ref(false);
+/** 编辑弹层对应的训练日 */
+const editDay = ref<PlannedDay | null>(null);
+/** 编辑弹层对应的动作 */
+const editExercise = ref<PlannedExercise | null>(null);
+
+/** 添加弹层是否显示 */
+const addVisible = ref(false);
+/** 添加弹层对应的训练日 */
+const addDay = ref<PlannedDay | null>(null);
+/** 添加弹层的候选动作 */
+const addCandidates = ref<AddCandidate[]>([]);
+/** 候选加载中 */
+const addLoading = ref(false);
+/** 添加中（避免重复点击） */
+const addSaving = ref(false);
+
+/** 动作库条目（/api/exercises 返回里我们用得到的字段） */
+interface ExerciseLibItem {
+  id: number;
+  name: string;
+  part: string;
+  equipment: string;
+  difficulty: string;
+}
+
+/** 候选动作（带"已添加"标记） */
+interface AddCandidate extends ExerciseLibItem {
+  /** 已经在这一天里了 → 不能重复添加 */
+  exists: boolean;
+}
+
+/**
+ * 把后端返回的 unknown 收窄成动作库条目
+ *
+ * ⚠️ api 层把 /api/exercises 的返回类型写成了 unknown[]（契约还没定型），
+ *    这里做一次运行时收窄，脏数据直接丢掉。
+ */
+function toExerciseItem(raw: unknown): ExerciseLibItem | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const o = raw as Record<string, unknown>;
+  const id = o['id'];
+  const name = o['name'];
+  if (typeof id !== 'number' || typeof name !== 'string') return null;
+  return {
+    id,
+    name,
+    part: typeof o['part'] === 'string' ? o['part'] : '',
+    equipment: typeof o['equipment'] === 'string' ? o['equipment'] : '',
+    difficulty: typeof o['difficulty'] === 'string' ? o['difficulty'] : '',
+  };
+}
+
+/** 部位中文名 */
+const PART_LABELS: Record<string, string> = {
+  chest: '胸',
+  back: '背',
+  legs: '腿',
+  shoulders: '肩',
+  biceps: '二头',
+  triceps: '三头',
+  core: '核心',
+  full_body: '全身',
+  cardio: '有氧',
+  glutes: '臀',
+  calves: '小腿',
+};
+
+function partLabel(part: string): string {
+  return PART_LABELS[part] ?? part;
+}
+
+/** 打开编辑弹层 */
+function openEditSheet(payload: { dayId: number; exercise: PlannedExercise }): void {
+  const day = plan.value?.days.find((d) => d.dayId === payload.dayId) ?? null;
+  if (!day) {
+    void uni.showToast({ title: '找不到这一天的计划', icon: 'none' });
+    return;
+  }
+  editDay.value = day;
+  editExercise.value = payload.exercise;
+  editVisible.value = true;
+}
+
+/** 关闭编辑弹层 */
+function closeEditSheet(): void {
+  editVisible.value = false;
+  editDay.value = null;
+  editExercise.value = null;
+}
+
+/**
+ * 打开添加动作弹层
+ *
+ * ⚠️ 候选按这一天的重点部位筛选；没有重点部位（休息日）就不过滤。
+ */
+async function openAddSheet(payload: { dayId: number }): Promise<void> {
+  const day = plan.value?.days.find((d) => d.dayId === payload.dayId) ?? null;
+  if (!day) {
+    void uni.showToast({ title: '找不到这一天的计划', icon: 'none' });
+    return;
+  }
+
+  addDay.value = day;
+  addCandidates.value = [];
+  addLoading.value = true;
+  addVisible.value = true;
+
+  try {
+    // ⚠️ /api/exercises 只支持按单个部位筛选 —— 多个重点部位时取第一个
+    const part = day.focusParts[0] ?? '';
+    const res = await api.plan.exercises(part ? { part, limit: 40 } : { limit: 40 });
+    const existing = day.exercises.map((e) => e.exerciseId);
+    const items = res.items
+      .map(toExerciseItem)
+      .filter((item): item is ExerciseLibItem => item !== null)
+      .map((item) => ({ ...item, exists: existing.includes(item.id) }));
+    addCandidates.value = items;
+  } catch {
+    // api 层已弹 toast
+    addCandidates.value = [];
+  } finally {
+    addLoading.value = false;
+  }
+}
+
+/** 关闭添加弹层 */
+function closeAddSheet(): void {
+  addVisible.value = false;
+  addDay.value = null;
+  addCandidates.value = [];
+  addLoading.value = false;
+}
+
+/** 添加弹层的提示文案 */
+const addHint = computed(() => {
+  const day = addDay.value;
+  if (!day) return '';
+  const part = day.focusParts[0] ?? '';
+  return part ? `已按「${partLabel(part)}」筛选，点一个加进这一天` : '点一个动作加进这一天';
+});
+
+/** 选中候选 → 加到这一天 */
+async function addCandidate(candidate: AddCandidate): Promise<void> {
+  if (candidate.exists) {
+    void uni.showToast({ title: '这一天已经有这个动作了', icon: 'none' });
+    return;
+  }
+  const day = addDay.value;
+  if (!day || addSaving.value) return;
+
+  addSaving.value = true;
+  try {
+    await api.plan.addExercise(day.dayId, { exerciseId: candidate.id });
+    void uni.showToast({ title: '已添加', icon: 'success' });
+    closeAddSheet();
+    await loadTrainingPlan();
+  } catch {
+    // api 层已弹 toast
+  } finally {
+    addSaving.value = false;
+  }
+}
+
+/** 改动落库后 —— 重新拉计划，界面跟数据库一致 */
+function onPlanChanged(): void {
+  void loadTrainingPlan();
+}
+
+/** 阻止弹层内的点击冒泡到遮罩层 */
+function noop(): void {
+  // 遮罩层点击才关闭 —— 面板内部点击不该关
+}
 
 // ===== 重新生成计划 =====
 
@@ -831,5 +1065,109 @@ async function generate(trainingFreq: number, equipment: Equipment, focus: Focus
   font-size: $fs-xs;
   color: $text-sub;
   line-height: 1.7;
+}
+
+/* ===== 添加动作弹层 ===== */
+.mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 999;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+}
+.sheet {
+  width: 100%;
+  background: $card;
+  border-radius: $r-lg $r-lg 0 0;
+  padding: $sp-4;
+  padding-bottom: calc(#{$sp-4} + env(safe-area-inset-bottom));
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: $sp-2;
+}
+.sheet-title {
+  font-size: $fs-lg;
+  font-weight: 700;
+  color: $text;
+}
+.sheet-close {
+  font-size: $fs-md;
+  color: $text-sub;
+  padding: $sp-1 $sp-2;
+}
+.sheet-hint {
+  display: block;
+  font-size: $fs-xs;
+  color: $text-sub;
+  margin-bottom: $sp-2;
+}
+.sheet-list {
+  height: 560rpx;
+}
+.sheet-empty {
+  font-size: $fs-sm;
+  color: $text-sub;
+  text-align: center;
+  padding: $sp-4 0;
+}
+.cand-item {
+  display: flex;
+  align-items: center;
+  gap: $sp-2;
+  padding: $sp-3;
+  border-radius: $r-sm;
+  background: $bg;
+  margin-bottom: $sp-2;
+}
+.cand-item--disabled {
+  opacity: 0.6;
+}
+.cand-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+.cand-name {
+  font-size: $fs-md;
+  color: $text;
+}
+.cand-meta {
+  font-size: $fs-xs;
+  color: $text-sub;
+}
+.cand-exists {
+  font-size: $fs-xs;
+  color: $text-sub;
+  background: #eceef1;
+  border-radius: $r-sm;
+  padding: 2rpx 10rpx;
+  flex-shrink: 0;
+}
+.sheet-actions {
+  display: flex;
+  gap: $sp-3;
+  margin-top: $sp-3;
+}
+.btn-ghost {
+  flex: 1;
+  height: 80rpx;
+  border-radius: $r-sm;
+  background: $bg;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-ghost .btn-text {
+  font-size: $fs-md;
+  color: $text-sub;
 }
 </style>

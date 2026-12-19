@@ -30,7 +30,12 @@ fi
 
 PORT="${PORT:-3000}"
 API="http://${IP}:${PORT}"
-echo "① 电脑局域网 IP：${IP}"
+# ⚠️ VITE_API_BASE 可以覆盖（打洞隧道时用公网地址，人在外面也能连）
+if [ -n "${VITE_API_BASE:-}" ]; then
+  API="${VITE_API_BASE}"
+fi
+HOST_NAME=$(scutil --get LocalHostName 2>/dev/null || echo '')
+echo "① 电脑局域网 IP：${IP}（mDNS: ${HOST_NAME}.local）"
 echo "   小程序将请求：${API}"
 
 # ② 后端得能从局域网访问（Docker 的端口映射已满足）
@@ -43,7 +48,8 @@ echo "② 后端局域网可达 ✓"
 
 # ③ 构建
 echo "③ 构建小程序…"
-VITE_API_BASE="${API}" npm run build:mp-weixin -w web 2>&1 | grep -E "DONE|ERROR" | tail -1
+VITE_API_BASE="${API}" VITE_API_HOST="${HOST_NAME}" VITE_API_PORT="${PORT}" \
+  npm run build:mp-weixin -w web 2>&1 | grep -E "DONE|ERROR" | tail -1
 
 # ④ 校验产物里的地址
 BUILT=$(python3 - <<PY

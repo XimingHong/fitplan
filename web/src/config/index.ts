@@ -50,6 +50,35 @@ const DEFAULT_API_BASE = ((): string => {
   // #endif
 })();
 
+/**
+ * API 候选地址（按顺序探测，第一个能通的就是它）
+ *
+ * ⚠️ 为什么要有多个候选 —— 真机调试时最容易踩的坑：
+ *    电脑换了 WiFi，局域网 IP 就变了，产物里写死的地址直接失效，
+ *    手机上表现为"网络连接有问题"，但后端明明是好的。
+ *
+ *    候选顺序：
+ *    ① 构建时的局域网 IP —— 网络没变时最快
+ *    ② mDNS 主机名（<名字>.local）—— 跨网络不变，最稳
+ *    ③ 127.0.0.1 —— 开发者工具的模拟器（模拟器跑在电脑上）
+ */
+const API_CANDIDATES = ((): string[] => {
+  // #ifdef MP-WEIXIN
+  const list: string[] = [];
+  if (env.VITE_API_BASE) list.push(env.VITE_API_BASE);
+  // ⚠️ mDNS 主机名在局域网内解析成 IP，换网络也不变
+  const host = env.VITE_API_HOST;
+  const port = env.VITE_API_PORT ?? '3000';
+  if (host) list.push(`http://${host}.local:${port}`);
+  list.push('http://127.0.0.1:3000');
+  return list;
+  // #endif
+  // #ifndef MP-WEIXIN
+  const base = env.VITE_API_BASE ?? '';
+  return base ? [base] : [];
+  // #endif
+})();
+
 export const config = {
   /** 运行环境 */
   isDev: env.DEV,
@@ -58,6 +87,9 @@ export const config = {
 
   /** 服务器 origin —— 同源时留空；末尾不带斜杠 */
   apiBase: (env.VITE_API_BASE ?? DEFAULT_API_BASE).replace(/\/$/, ''),
+
+  /** API 候选地址（见上方注释）；H5 端同源时为空数组 */
+  apiCandidates: API_CANDIDATES,
 
   /** 各平台的主色（小程序不支持 CSS 变量时用） */
   brandColor: '#2E7D32',
